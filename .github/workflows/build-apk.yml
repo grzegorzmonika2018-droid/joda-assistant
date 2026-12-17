@@ -269,33 +269,56 @@ jobs:
               }
 
               private fun startCommandListening() {
-                  try {
-                      if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
-                          speakInBackground("Rozpoznawanie mowy nie jest dostępne."); return
-                      }
-                      speechRecognizer?.destroy()
-                      speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
-                      speechRecognizer?.setRecognitionListener(object : android.speech.RecognitionListener {
-                          override fun onReadyForSpeech(params: Bundle?) { updateNotification("Darek słucha Twojego polecenia") }
-                          override fun onBeginningOfSpeech() {}
-                          override fun onRmsChanged(rmsdB: Float) {}
-                          override fun onBufferReceived(buffer: ByteArray?) {}
-                          override fun onEndOfSpeech() { updateNotification("Darek analizuje polecenie") }
-                          override fun onError(error: Int) { Log.w("DarekWake", "SpeechRecognizer error: $error"); speakInBackground("Nie dosłyszałem. Powiedz jeszcze raz Darek.") }
-                          override fun onResults(results: Bundle?) {
-                              val words = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                              if (words.isBlank()) speakInBackground("Nie usłyszałem polecenia.") else answerInBackground(words)
+                  updateNotification("Darek słucha polecenia — rozpoznawanie offline")
+                  Thread({
+                      var commandRecognizer: Recognizer? = null
+                      var recorder: AudioRecord? = null
+                      try {
+                          val activeModel = model ?: throw IllegalStateException("Brak lokalnego modelu polskiej mowy")
+                          commandRecognizer = Recognizer(activeModel, 16000.0f)
+                          val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                          recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                              AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, 8192))
+                          if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Nie można uruchomić mikrofonu")
+                          audioRecord = recorder
+                          recorder.startRecording()
+                          val buffer = ShortArray(2048)
+                          val command = StringBuilder()
+                          var heardSpeech = false
+                          var lastVoiceAt = SystemClock.elapsedRealtime()
+                          val startedAt = SystemClock.elapsedRealtime()
+                          while (running && SystemClock.elapsedRealtime() - startedAt < 12000) {
+                              val n = recorder.read(buffer, 0, buffer.size)
+                              if (n <= 0) continue
+                              var energy = 0.0
+                              for (i in 0 until n) energy += buffer[i].toDouble() * buffer[i].toDouble()
+                              val rms = kotlin.math.sqrt(energy / n)
+                              val now = SystemClock.elapsedRealtime()
+                              if (rms > 450.0) { heardSpeech = true; lastVoiceAt = now }
+                              if (commandRecognizer.acceptWaveForm(buffer, n)) {
+                                  val phrase = JSONObject(commandRecognizer.result).optString("text", "").trim()
+                                  if (phrase.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(phrase) }
+                              } else {
+                                  val partial = JSONObject(commandRecognizer.partialResult).optString("partial", "").trim()
+                                  if (partial.isNotBlank() && heardSpeech) lastVoiceAt = now
+                              }
+                              if (heardSpeech && now - lastVoiceAt > 1300) break
                           }
-                          override fun onPartialResults(partialResults: Bundle?) {}
-                          override fun onEvent(eventType: Int, params: Bundle?) {}
-                      })
-                      val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                          putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                          putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
-                          putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                          val tail = JSONObject(commandRecognizer.finalResult).optString("text", "").trim()
+                          if (tail.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(tail) }
+                          val spoken = command.toString().trim()
+                          if (spoken.isBlank()) speakInBackground("Nie usłyszałem polecenia. Powiedz jeszcze raz Darek.")
+                          else answerInBackground(spoken)
+                      } catch (e: Exception) {
+                          Log.e("DarekWake", "Offline command recognition failed", e)
+                          speakInBackground("Nie udało mi się rozpoznać polecenia. Spróbuj ponownie.")
+                      } finally {
+                          try { recorder?.stop() } catch (_: Exception) {}
+                          try { recorder?.release() } catch (_: Exception) {}
+                          audioRecord = null
+                          try { commandRecognizer?.close() } catch (_: Exception) {}
                       }
-                      speechRecognizer?.startListening(intent)
-                  } catch (e: Exception) { Log.e("DarekWake", "Speech start failed", e); speakInBackground("Nie mogę uruchomić rozpoznawania mowy.") }
+                  }, "Darek-Offline-Command").start()
               }
 
               private fun answerInBackground(message: String) {
@@ -305,7 +328,7 @@ jobs:
                           val local = DarekCore(this).handleLocalCommand(message)
                           val reply = local ?: DarekLocalAI.answer(this, message)
                           speakInBackground(reply)
-                      } catch (e: Exception) { Log.e("DarekWake", "AI request failed", e); speakInBackground("Nie udało mi się uzyskać odpowiedzi z internetu. Sprawdź połączenie i klucz API.") }
+                      } catch (e: Exception) { Log.e("DarekWake", "AI request failed", e); speakInBackground("Nie udało mi się uruchomić lokalnego modelu AI. Sprawdź, czy został pobrany.") }
                   }
               }
 
@@ -459,9 +482,9 @@ jobs:
                   val title = TextView(this).apply { text = "D A R E K\nTwój prywatny asystent AI"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(0xFF7BD3FF.toInt()) }
                   transcript = TextView(this).apply { textSize = 16f; setTextColor(0xFFEAF5FF.toInt()); setPadding(12, 12, 12, 12) }
                   val scroll = ScrollView(this).apply { addView(transcript) }
-                  input = EditText(this).apply { hint = "Napisz do Jody…"; setTextColor(-1); setHintTextColor(0xFF91A4B8.toInt()) }
+                  input = EditText(this).apply { hint = "Napisz do Darka…"; setTextColor(-1); setHintTextColor(0xFF91A4B8.toInt()) }
                   send = Button(this).apply { text = "Wyślij do AI"; setOnClickListener { val msg = input.text.toString().trim(); if (msg.isNotEmpty()) { input.setText(""); askAi(msg) } } }
-                  val mic = Button(this).apply { text = "🎙 Mów do Jody"; setOnClickListener { listen() } }
+                  val mic = Button(this).apply { text = "🎙 Mów do Darka"; setOnClickListener { listen() } }
                   val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }
                   val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Darek”"; setOnClickListener { ensureWakePermissionsAndStart() } }
                   val stop = Button(this).apply { text = "Wyłącz nasłuchiwanie"; setOnClickListener { stopService(Intent(this@MainActivity, WakeWordService::class.java)); addLine("Darek", "Nasłuchiwanie wyłączone.") } }
@@ -469,7 +492,7 @@ jobs:
                   val memory = Button(this).apply { text = "Pokaż pamięć"; setOnClickListener { showMemory() } }
                   root.addView(title); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
                   root.addView(input); root.addView(send); root.addView(mic); root.addView(key); root.addView(wake); root.addView(stop); root.addView(save); root.addView(memory)
-                  root.addView(TextView(this).apply { text = "AI łączy się z internetem i wysyła treść rozmowy do Google. Nie wpisuj haseł ani danych bankowych."; textSize = 11f; setTextColor(0xFF9CB0C5.toInt()) })
+                  root.addView(TextView(this).apply { text = "Rozmowy z lokalnym AI pozostają na tym telefonie. Internet jest opcjonalny i służy do wyszukiwania informacji."; textSize = 11f; setTextColor(0xFF9CB0C5.toInt()) })
                   setContentView(root)
               }
 
