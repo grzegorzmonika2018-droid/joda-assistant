@@ -287,7 +287,7 @@ jobs:
                           var heardSpeech = false
                           var lastVoiceAt = SystemClock.elapsedRealtime()
                           val startedAt = SystemClock.elapsedRealtime()
-                          while (running && SystemClock.elapsedRealtime() - startedAt < 12000) {
+                          while (triggered.get() && SystemClock.elapsedRealtime() - startedAt < 12000) {
                               val n = recorder.read(buffer, 0, buffer.size)
                               if (n <= 0) continue
                               var energy = 0.0
