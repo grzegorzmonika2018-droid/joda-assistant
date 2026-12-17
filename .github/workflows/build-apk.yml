@@ -938,7 +938,7 @@ jobs:
                   }
               }
 
-'''
+          '''
           s = s[:start] + replacement + s[end:]
           p.write_text(s)
           PY
