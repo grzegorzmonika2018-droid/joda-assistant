@@ -75,7 +75,8 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-              <uses-permission android:name="android.permission.INTERNET" />''')
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />''')
           s = s.replace('        <activity android:name=".MainActivity"', '''        <service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />
           <activity android:name=".MainActivity"''')
           p.write_text(s)
@@ -98,10 +99,13 @@ jobs:
               private var lastWake = 0L
               private var tts: TextToSpeech? = null
               private var ttsReady = false
+              private var cpuLock: PowerManager.WakeLock? = null
 
               override fun onCreate() {
                   super.onCreate()
                   createChannel()
+                  val pm = getSystemService(POWER_SERVICE) as PowerManager
+                  cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Darek:WakeListening").apply { setReferenceCounted(false); acquire() }
                   startForeground(NOTIFICATION_ID, notification("Nasłuchuję hasła „Darek”"))
                   tts = TextToSpeech(applicationContext) { status ->
                       if (status == TextToSpeech.SUCCESS) {
@@ -158,6 +162,12 @@ jobs:
                   val now = SystemClock.elapsedRealtime()
                   if (now - lastWake < 8000) return
                   lastWake = now
+                  active = false
+                  restarting = false
+                  handler.removeCallbacksAndMessages(null)
+                  recognizer?.cancel()
+                  recognizer?.destroy()
+                  recognizer = null
                   updateNotification("Usłyszałem „Darek” — uruchamiam rozmowę")
                   if (ttsReady) tts?.speak("Słucham. Co mogę dla Ciebie zrobić?", TextToSpeech.QUEUE_FLUSH, null, "darek_wake")
                   try {
@@ -207,6 +217,8 @@ jobs:
                   recognizer = null
                   tts?.stop()
                   tts?.shutdown()
+                  if (cpuLock?.isHeld == true) cpuLock?.release()
+                  cpuLock = null
                   super.onDestroy()
               }
 
@@ -260,6 +272,10 @@ jobs:
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
+                  if (android.os.Build.VERSION.SDK_INT >= 27) {
+                      setShowWhenLocked(true)
+                      setTurnScreenOn(true)
+                  }
                   tts = TextToSpeech(this, this)
                   buildUi()
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
@@ -369,6 +385,7 @@ jobs:
                   if (requestCode == requestSpeech && resultCode == RESULT_OK) {
                       val words = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
                       if (words.isNotBlank()) askAi(words)
+                      Handler(Looper.getMainLooper()).postDelayed({ if (!isFinishing) startWake() }, 8000)
                   }
               }
 
