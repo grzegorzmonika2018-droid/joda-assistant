@@ -886,7 +886,7 @@ jobs:
           if old not in s: raise SystemExit("Nie znaleziono przycisku Gemini w MainActivity")
           s = s.replace(old, new, 1)
           s = s.replace('root.addView(input); root.addView(send); root.addView(mic); root.addView(key); root.addView(wake);', 'root.addView(input); root.addView(send); root.addView(mic); root.addView(model); root.addView(wake);', 1)
-          marker = '              private fun askAi(message: String) {'
+          marker = '    private fun askAi(message: String) {'
           method = '''              private fun downloadLocalModel() {
                   addLine("Darek", "Pobieram lokalny model AI. To jednorazowe pobieranie około 586 MB. Po pobraniu będę odpowiadał bez internetu.")
                   executor.execute {
@@ -912,7 +912,7 @@ jobs:
           if marker not in s: raise SystemExit("Nie znaleziono askAi w MainActivity")
           s = s.replace(marker, method + marker, 1)
           start = s.index(marker)
-          end = s.index('              private fun ensureWakePermissionsAndStart()', start)
+          end = s.index('    private fun ensureWakePermissionsAndStart()', start)
           replacement = '''              private fun askAi(message: String) {
                   addLine("TY", message)
                   send.isEnabled = false
