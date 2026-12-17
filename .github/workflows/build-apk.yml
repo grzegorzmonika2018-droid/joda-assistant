@@ -56,26 +56,12 @@ jobs:
           PROJECT_FILE=$(find source -type f -name settings.gradle.kts -print -quit)
           if [ -z "$PROJECT_FILE" ]; then
             echo "ERROR: settings.gradle.kts was not found in the ZIP archive."
-            find source -maxdepth 6 -type f -print
             exit 1
           fi
-
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           test -f "$PROJECT_DIR/build.gradle.kts"
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found Android project: $PROJECT_DIR"
-
-      - name: Inspect Android entry point for wake-word integration
-        run: |
-          echo "===== APP FILE TREE ====="
-          find "$PROJECT_DIR/app/src/main" -type f -maxdepth 12 -print
-          echo "===== MANIFEST ====="
-          cat "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
-          echo "===== MAIN ACTIVITY ====="
-          find "$PROJECT_DIR/app/src/main" -type f -name 'MainActivity.kt' -exec cat {} \;
-          echo "===== APP GRADLE ====="
-          cat "$PROJECT_DIR/app/build.gradle.kts"
 
       - name: Add JODA wake-word foreground service
         run: |
@@ -90,30 +76,18 @@ jobs:
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
               <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
               <uses-permission android:name="android.permission.INTERNET" />''')
-          s = s.replace('        <activity android:name=".MainActivity"', '''        <service
-              android:name=".WakeWordService"
-              android:exported="false"
-              android:foregroundServiceType="microphone" />
+          s = s.replace('        <activity android:name=".MainActivity"', '''        <service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />
           <activity android:name=".MainActivity"''')
           p.write_text(s)
           PY
           cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/WakeWordService.kt" <<'KOTLIN'
           package pl.joda.assistant
 
-          import android.app.Notification
-          import android.app.NotificationChannel
-          import android.app.NotificationManager
-          import android.app.PendingIntent
-          import android.app.Service
+          import android.app.*
           import android.content.Intent
-          import android.os.Build
-          import android.os.Handler
-          import android.os.IBinder
-          import android.os.Looper
-          import android.speech.RecognitionListener
-          import android.speech.RecognizerIntent
-          import android.speech.SpeechRecognizer
-          import android.widget.Toast
+          import android.os.*
+          import android.speech.*
+          import android.speech.tts.TextToSpeech
           import java.util.Locale
 
           class WakeWordService : Service() {
@@ -121,27 +95,29 @@ jobs:
               private var recognizer: SpeechRecognizer? = null
               private var active = false
               private var restarting = false
+              private var lastWake = 0L
+              private var tts: TextToSpeech? = null
+              private var ttsReady = false
 
               override fun onCreate() {
                   super.onCreate()
                   createChannel()
                   startForeground(NOTIFICATION_ID, notification("Nasłuchuję hasła „Joda”"))
+                  tts = TextToSpeech(applicationContext) { status ->
+                      if (status == TextToSpeech.SUCCESS) {
+                          ttsReady = (tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
+                      }
+                  }
               }
 
               override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  if (intent?.action == ACTION_STOP) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
+                  if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
                   if (!SpeechRecognizer.isRecognitionAvailable(this)) {
                       updateNotification("Rozpoznawanie mowy niedostępne")
                       stopSelf()
                       return START_NOT_STICKY
                   }
-                  if (!active) {
-                      active = true
-                      beginListening()
-                  }
+                  if (!active) { active = true; beginListening() }
                   return START_STICKY
               }
 
@@ -151,29 +127,22 @@ jobs:
                       recognizer?.destroy()
                       recognizer = SpeechRecognizer.createSpeechRecognizer(this)
                       recognizer?.setRecognitionListener(object : RecognitionListener {
-                          override fun onReadyForSpeech(params: android.os.Bundle?) {}
+                          override fun onReadyForSpeech(params: Bundle?) {}
                           override fun onBeginningOfSpeech() {}
                           override fun onRmsChanged(rmsdB: Float) {}
                           override fun onBufferReceived(buffer: ByteArray?) {}
                           override fun onEndOfSpeech() {}
-                          override fun onError(error: Int) { scheduleRestart(900) }
-                          override fun onResults(results: android.os.Bundle?) {
-                              val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                  ?.firstOrNull().orEmpty()
-                              if (heard.lowercase(Locale("pl", "PL")).contains("joda")) {
-                                  updateNotification("Wykryto „Joda” — dotknij powiadomienia, aby otworzyć rozmowę")
-                                  handler.postDelayed({ updateNotification("Nasłuchuję hasła „Joda”") }, 7000)
-                              }
-                              scheduleRestart(350)
+                          override fun onError(error: Int) { scheduleRestart(1000) }
+                          override fun onResults(results: Bundle?) {
+                              val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                              if (heard.contains("joda", ignoreCase = true)) wakeUp()
+                              scheduleRestart(500)
                           }
-                          override fun onPartialResults(partialResults: android.os.Bundle?) {
-                              val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                                  ?.firstOrNull().orEmpty()
-                              if (heard.lowercase(Locale("pl", "PL")).contains("joda")) {
-                                  updateNotification("Wykryto „Joda” — dotknij powiadomienia, aby otworzyć rozmowę")
-                              }
+                          override fun onPartialResults(partialResults: Bundle?) {
+                              val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                              if (heard.contains("joda", ignoreCase = true)) wakeUp()
                           }
-                          override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+                          override fun onEvent(eventType: Int, params: Bundle?) {}
                       })
                       val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                           putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -182,24 +151,36 @@ jobs:
                           putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
                       }
                       recognizer?.startListening(request)
+                  } catch (_: Exception) { scheduleRestart(2000) }
+              }
+
+              private fun wakeUp() {
+                  val now = SystemClock.elapsedRealtime()
+                  if (now - lastWake < 8000) return
+                  lastWake = now
+                  updateNotification("Usłyszałem „Joda” — uruchamiam rozmowę")
+                  if (ttsReady) tts?.speak("Słucham. Co mogę dla Ciebie zrobić?", TextToSpeech.QUEUE_FLUSH, null, "joda_wake")
+                  try {
+                      val open = Intent(this, MainActivity::class.java).apply {
+                          action = ACTION_WAKE
+                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                      }
+                      startActivity(open)
                   } catch (_: Exception) {
-                      scheduleRestart(2000)
+                      updateNotification("JODA usłyszała hasło. Dotknij powiadomienia, aby przejść do rozmowy.")
                   }
               }
 
               private fun scheduleRestart(delay: Long) {
                   if (restarting || !active) return
                   restarting = true
-                  handler.postDelayed({
-                      restarting = false
-                      if (active) beginListening()
-                  }, delay)
+                  handler.postDelayed({ restarting = false; if (active) beginListening() }, delay)
               }
 
               private fun createChannel() {
                   if (Build.VERSION.SDK_INT >= 26) {
-                      val channel = NotificationChannel(CHANNEL_ID, "JODA — nasłuchiwanie", NotificationManager.IMPORTANCE_LOW)
-                      getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+                      getSystemService(NotificationManager::class.java).createNotificationChannel(
+                          NotificationChannel(CHANNEL_ID, "JODA — nasłuchiwanie", NotificationManager.IMPORTANCE_LOW))
                   }
               }
 
@@ -209,9 +190,8 @@ jobs:
                   val stop = Intent(this, WakeWordService::class.java).setAction(ACTION_STOP)
                   val stopPending = PendingIntent.getService(this, 2, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                   val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
-                  return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-                      .setContentTitle("JODA aktywna").setContentText(message)
-                      .setContentIntent(openPending).setOngoing(true)
+                  return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("JODA aktywna")
+                      .setContentText(message).setContentIntent(openPending).setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "Wyłącz", stopPending).build()
               }
 
@@ -225,6 +205,8 @@ jobs:
                   recognizer?.cancel()
                   recognizer?.destroy()
                   recognizer = null
+                  tts?.stop()
+                  tts?.shutdown()
                   super.onDestroy()
               }
 
@@ -233,159 +215,9 @@ jobs:
               companion object {
                   const val ACTION_START = "pl.joda.assistant.START_WAKE"
                   const val ACTION_STOP = "pl.joda.assistant.STOP_WAKE"
+                  const val ACTION_WAKE = "pl.joda.assistant.WAKE_DETECTED"
                   private const val CHANNEL_ID = "joda_wake"
                   private const val NOTIFICATION_ID = 7101
-              }
-          }
-          KOTLIN
-          cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/MainActivity.kt" <<'KOTLIN'
-          package pl.joda.assistant
-
-          import android.Manifest
-          import android.app.Activity
-          import android.content.Intent
-          import android.content.pm.PackageManager
-          import android.os.Bundle
-          import android.speech.RecognizerIntent
-          import android.speech.SpeechRecognizer
-          import android.speech.tts.TextToSpeech
-          import android.view.Gravity
-          import android.widget.Button
-          import android.widget.EditText
-          import android.widget.LinearLayout
-          import android.widget.ScrollView
-          import android.widget.TextView
-          import android.widget.Toast
-          import java.util.Locale
-
-          class MainActivity : Activity(), TextToSpeech.OnInitListener {
-              private lateinit var tts: TextToSpeech
-              private lateinit var transcript: TextView
-              private lateinit var input: EditText
-              private var ttsReady = false
-              private val prefs by lazy { getSharedPreferences("joda_memory", MODE_PRIVATE) }
-              private val requestAudio = 44
-              private val requestSpeech = 45
-
-              override fun onCreate(savedInstanceState: Bundle?) {
-                  super.onCreate(savedInstanceState)
-                  tts = TextToSpeech(this, this)
-                  buildUi()
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
-                  }
-                  addLine("JODA", "Cześć! Jestem Joda. Możesz ze mną rozmawiać, zapisywać notatki i włączyć nasłuchiwanie hasła „Joda”.")
-              }
-
-              private fun buildUi() {
-                  val root = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(24, 28, 24, 20)
-                      setBackgroundColor(0xFF07111F.toInt())
-                  }
-                  val title = TextView(this).apply {
-                      text = "J O D A\nTwój prywatny asystent"
-                      textSize = 25f; gravity = Gravity.CENTER; setTextColor(0xFF7BD3FF.toInt())
-                  }
-                  transcript = TextView(this).apply {
-                      textSize = 16f; setTextColor(0xFFEAF5FF.toInt()); setPadding(12, 12, 12, 12)
-                  }
-                  val scroll = ScrollView(this).apply { addView(transcript) }
-                  input = EditText(this).apply {
-                      hint = "Napisz do Jody…"; setTextColor(0xFFFFFFFF.toInt()); setHintTextColor(0xFF91A4B8.toInt())
-                  }
-                  val send = Button(this).apply { text = "Wyślij"; setOnClickListener { handle(input.text.toString()); input.setText("") } }
-                  val mic = Button(this).apply { text = "🎙 Mów do Jody"; setOnClickListener { listen() } }
-                  val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Joda”"; setOnClickListener { startWakeWord() } }
-                  val stopWake = Button(this).apply { text = "Wyłącz nasłuchiwanie"; setOnClickListener { stopService(Intent(this@MainActivity, WakeWordService::class.java)); addLine("JODA", "Nasłuchiwanie wyłączone.") } }
-                  val save = Button(this).apply { text = "Zapisz notatkę"; setOnClickListener { saveNote() } }
-                  val memory = Button(this).apply { text = "Pokaż pamięć"; setOnClickListener { showMemory() } }
-                  root.addView(title)
-                  root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-                  root.addView(input); root.addView(send); root.addView(mic)
-                  root.addView(wake); root.addView(stopWake); root.addView(save); root.addView(memory)
-                  setContentView(root)
-              }
-
-              private fun startWakeWord() {
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
-                      Toast.makeText(this, "Zezwól JODZIE na mikrofon, a następnie ponownie włącz nasłuchiwanie.", Toast.LENGTH_LONG).show()
-                      return
-                  }
-                  try {
-                      startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))
-                      addLine("JODA", "Uruchamiam nasłuchiwanie. Na pasku powiadomień pojawi się informacja i przycisk wyłączenia.")
-                  } catch (e: Exception) {
-                      Toast.makeText(this, "Nie udało się uruchomić nasłuchiwania: ${e.message}", Toast.LENGTH_LONG).show()
-                  }
-              }
-
-              private fun addLine(who: String, text: String) { transcript.append("\n$who: $text\n") }
-
-              private fun handle(raw: String) {
-                  val text = raw.trim()
-                  if (text.isEmpty()) return
-                  addLine("TY", text)
-                  val answer = when {
-                      text.equals("joda", true) || text.equals("hej joda", true) -> "Słucham. Jestem."
-                      text.contains("godzina", true) -> "Mogę sprawdzić godzinę, gdy dodamy moduł odpowiedzi online."
-                      text.contains("zapisz", true) -> "Możesz użyć przycisku Zapisz notatkę, aby zachować tekst w pamięci telefonu."
-                      else -> "Jestem na etapie rozbudowy. Ta wersja ma nasłuchiwanie hasła Joda, mowę i lokalne notatki, ale nie ma jeszcze podłączonego modelu AI ani pełnej obsługi telefonu."
-                  }
-                  addLine("JODA", answer); speak(answer)
-              }
-
-              private fun listen() {
-                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-                      Toast.makeText(this, "Rozpoznawanie mowy nie jest dostępne na tym urządzeniu.", Toast.LENGTH_LONG).show(); return
-                  }
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio); return
-                  }
-                  val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                      putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
-                      putExtra(RecognizerIntent.EXTRA_PROMPT, "Powiedz, co mam zrobić")
-                  }
-                  try { startActivityForResult(intent, requestSpeech) } catch (_: Exception) {
-                      Toast.makeText(this, "Nie udało się uruchomić mikrofonu.", Toast.LENGTH_LONG).show()
-                  }
-              }
-
-              @Deprecated("Deprecated by Android API; retained for broad device compatibility")
-              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-                  super.onActivityResult(requestCode, resultCode, data)
-                  if (requestCode == requestSpeech && resultCode == RESULT_OK) {
-                      val words = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
-                      if (words.isNotBlank()) handle(words)
-                  }
-              }
-
-              private fun speak(text: String) { if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply") }
-              override fun onInit(status: Int) {
-                  if (status == TextToSpeech.SUCCESS) {
-                      val result = tts.setLanguage(Locale("pl", "PL"))
-                      ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
-                  }
-              }
-
-              private fun saveNote() {
-                  val note = input.text.toString().trim()
-                  if (note.isEmpty()) { Toast.makeText(this, "Najpierw wpisz notatkę.", Toast.LENGTH_SHORT).show(); return }
-                  val old = prefs.getString("notes", "").orEmpty()
-                  prefs.edit().putString("notes", (old + "\n• " + note).trim()).apply()
-                  input.setText(""); addLine("JODA", "Zapisałem notatkę w pamięci tego telefonu."); speak("Zapisałem notatkę.")
-              }
-
-              private fun showMemory() {
-                  val notes = prefs.getString("notes", "").orEmpty()
-                  addLine("PAMIĘĆ", if (notes.isBlank()) "Nie ma jeszcze zapisanych notatek." else notes)
-              }
-
-              override fun onDestroy() {
-                  if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
-                  super.onDestroy()
               }
           }
           KOTLIN
@@ -401,6 +233,8 @@ jobs:
           import android.content.Intent
           import android.content.pm.PackageManager
           import android.os.Bundle
+          import android.os.Handler
+          import android.os.Looper
           import android.speech.RecognizerIntent
           import android.speech.SpeechRecognizer
           import android.speech.tts.TextToSpeech
@@ -430,81 +264,55 @@ jobs:
                   buildUi()
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
                       requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
-                  addLine("JODA", "Cześć! Jestem Joda. Podłączono moduł rozmowy AI Gemini. Ustaw klucz API, aby zacząć.")
+                  addLine("JODA", "Cześć! Jestem Joda. Ustaw klucz API Gemini i włącz nasłuchiwanie, aby rozpocząć rozmowę głosem.")
+                  if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()
+              }
+
+              override fun onNewIntent(intent: Intent) {
+                  super.onNewIntent(intent)
+                  setIntent(intent)
+                  if (intent.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()
+              }
+
+              private fun startVoiceAfterWake() {
+                  addLine("JODA", "Słucham. Powiedz, czego potrzebujesz.")
+                  Handler(Looper.getMainLooper()).postDelayed({ if (!isFinishing) listen() }, 1800)
               }
 
               private fun buildUi() {
-                  val root = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL
-                      setPadding(22, 24, 22, 18)
-                      setBackgroundColor(0xFF07111F.toInt())
-                  }
-                  val title = TextView(this).apply {
-                      text = "J O D A\nTwój prywatny asystent AI"
-                      textSize = 24f; gravity = Gravity.CENTER; setTextColor(0xFF7BD3FF.toInt())
-                  }
-                  transcript = TextView(this).apply {
-                      textSize = 16f; setTextColor(0xFFEAF5FF.toInt()); setPadding(12, 12, 12, 12)
-                  }
+                  val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 24, 22, 18); setBackgroundColor(0xFF07111F.toInt()) }
+                  val title = TextView(this).apply { text = "J O D A\nTwój prywatny asystent AI"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(0xFF7BD3FF.toInt()) }
+                  transcript = TextView(this).apply { textSize = 16f; setTextColor(0xFFEAF5FF.toInt()); setPadding(12, 12, 12, 12) }
                   val scroll = ScrollView(this).apply { addView(transcript) }
-                  input = EditText(this).apply {
-                      hint = "Napisz do Jody…"; setTextColor(-1); setHintTextColor(0xFF91A4B8.toInt())
-                  }
-                  send = Button(this).apply {
-                      text = "Wyślij do AI"
-                      setOnClickListener {
-                          val msg = input.text.toString().trim()
-                          if (msg.isNotEmpty()) { input.setText(""); askAi(msg) }
-                      }
-                  }
+                  input = EditText(this).apply { hint = "Napisz do Jody…"; setTextColor(-1); setHintTextColor(0xFF91A4B8.toInt()) }
+                  send = Button(this).apply { text = "Wyślij do AI"; setOnClickListener { val msg = input.text.toString().trim(); if (msg.isNotEmpty()) { input.setText(""); askAi(msg) } } }
                   val mic = Button(this).apply { text = "🎙 Mów do Jody"; setOnClickListener { listen() } }
                   val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }
                   val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Joda”"; setOnClickListener { startWake() } }
                   val stop = Button(this).apply { text = "Wyłącz nasłuchiwanie"; setOnClickListener { stopService(Intent(this@MainActivity, WakeWordService::class.java)); addLine("JODA", "Nasłuchiwanie wyłączone.") } }
                   val save = Button(this).apply { text = "Zapisz notatkę"; setOnClickListener { saveNote() } }
                   val memory = Button(this).apply { text = "Pokaż pamięć"; setOnClickListener { showMemory() } }
-                  root.addView(title)
-                  root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-                  root.addView(input); root.addView(send); root.addView(mic); root.addView(key)
-                  root.addView(wake); root.addView(stop); root.addView(save); root.addView(memory)
-                  root.addView(TextView(this).apply {
-                      text = "AI łączy się z internetem i wysyła treść rozmowy do Google. Nie wpisuj haseł ani danych bankowych."
-                      textSize = 11f; setTextColor(0xFF9CB0C5.toInt())
-                  })
+                  root.addView(title); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                  root.addView(input); root.addView(send); root.addView(mic); root.addView(key); root.addView(wake); root.addView(stop); root.addView(save); root.addView(memory)
+                  root.addView(TextView(this).apply { text = "AI łączy się z internetem i wysyła treść rozmowy do Google. Nie wpisuj haseł ani danych bankowych."; textSize = 11f; setTextColor(0xFF9CB0C5.toInt()) })
                   setContentView(root)
               }
 
               private fun keyDialog() {
-                  val field = EditText(this).apply {
-                      hint = "Wklej klucz API z Google AI Studio"
-                      setSingleLine(true); setText(prefs.getString("gemini_key", ""))
-                  }
-                  val info = TextView(this).apply {
-                      text = "Bezpłatny klucz utworzysz na aistudio.google.com/apikey. Klucz zapisze się tylko w danych tej aplikacji."
-                      textSize = 14f
-                  }
-                  val box = LinearLayout(this).apply {
-                      orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 0)
-                      addView(info); addView(field)
-                  }
+                  val field = EditText(this).apply { hint = "Wklej klucz API z Google AI Studio"; setSingleLine(true); setText(prefs.getString("gemini_key", "")) }
+                  val info = TextView(this).apply { text = "Klucz utworzysz na aistudio.google.com/apikey. Nie udostępniaj go innym."; textSize = 14f }
+                  val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 0); addView(info); addView(field) }
                   AlertDialog.Builder(this).setTitle("Połącz JODĘ z AI").setView(box)
                       .setPositiveButton("Zapisz") { _, _ ->
                           val k = field.text.toString().trim()
-                          if (k.isNotEmpty()) {
-                              prefs.edit().putString("gemini_key", k).apply()
-                              addLine("JODA", "Klucz zapisany. Zadaj mi pytanie.")
-                          } else {
-                              prefs.edit().remove("gemini_key").apply()
-                              addLine("JODA", "Klucz API usunięty.")
-                          }
+                          if (k.isNotEmpty()) { prefs.edit().putString("gemini_key", k).apply(); addLine("JODA", "Klucz zapisany. Możemy rozmawiać.") }
                       }.setNegativeButton("Anuluj", null).show()
               }
 
               private fun askAi(message: String) {
                   val key = prefs.getString("gemini_key", "").orEmpty()
-                  if (key.isBlank()) { addLine("JODA", "Najpierw wybierz „Ustaw AI / klucz API”."); return }
-                  addLine("TY", message)
-                  send.isEnabled = false; send.text = "JODA myśli…"
+                  if (key.isBlank()) { addLine("JODA", "Najpierw wybierz „Ustaw AI / klucz API”."); speak("Najpierw ustaw klucz API."); return }
+                  addLine("TY", message); send.isEnabled = false; send.text = "JODA myśli…"
                   executor.execute {
                       try {
                           val history = JSONArray(prefs.getString("ai_history", "[]").orEmpty())
@@ -513,34 +321,23 @@ jobs:
                           val first = (history.length() - 12).coerceAtLeast(0)
                           for (i in first until history.length()) contents.put(history.getJSONObject(i))
                           val body = JSONObject()
-                              .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text",
-                                  "Jesteś JODA, osobisty asystent użytkownika. Odpowiadaj po polsku, naturalnie, konkretnie i życzliwie. Zachowuj kontekst rozmowy. Nie zmyślaj faktów ani wykonanych czynności."))))
-                              .put("contents", contents)
-                              .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 900))
+                              .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Jesteś JODA, osobisty asystent użytkownika. Odpowiadaj po polsku, naturalnie, konkretnie i życzliwie. Nie zmyślaj faktów ani wykonanych czynności."))))
+                              .put("contents", contents).put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 900))
                           val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent").openConnection() as HttpURLConnection
                           conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 60000; conn.doOutput = true
-                          conn.setRequestProperty("Content-Type", "application/json")
-                          conn.setRequestProperty("x-goog-api-key", key)
+                          conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("x-goog-api-key", key)
                           conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
                           val code = conn.responseCode
                           val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                          val raw = stream.bufferedReader().use { it.readText() }
-                          conn.disconnect()
-                          if (code !in 200..299) throw Exception("Błąd Google AI HTTP " + code + ": " + raw.take(300))
-                          val answer = JSONObject(raw).getJSONArray("candidates").getJSONObject(0)
-                              .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                          val raw = stream.bufferedReader().use { it.readText() }; conn.disconnect()
+                          if (code !in 200..299) throw Exception("Google AI HTTP " + code + ": " + raw.take(250))
+                          val answer = JSONObject(raw).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
                           history.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", answer))))
                           while (history.length() > 20) history.remove(0)
                           prefs.edit().putString("ai_history", history.toString()).apply()
-                          runOnUiThread {
-                              addLine("JODA", answer); speak(answer)
-                              send.isEnabled = true; send.text = "Wyślij do AI"
-                          }
+                          runOnUiThread { addLine("JODA", answer); speak(answer); send.isEnabled = true; send.text = "Wyślij do AI" }
                       } catch (e: Exception) {
-                          runOnUiThread {
-                              addLine("JODA", "Nie udało się połączyć z AI: " + (e.message ?: "sprawdź internet i klucz API"))
-                              send.isEnabled = true; send.text = "Wyślij do AI"
-                          }
+                          runOnUiThread { addLine("JODA", "Nie udało się połączyć z AI: " + (e.message ?: "sprawdź internet i klucz")); send.isEnabled = true; send.text = "Wyślij do AI" }
                       }
                   }
               }
@@ -551,28 +348,19 @@ jobs:
                   }
                   try {
                       startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))
-                      addLine("JODA", "Uruchamiam nasłuchiwanie hasła Joda.")
-                  } catch (e: Exception) {
-                      Toast.makeText(this, "Nie udało się uruchomić nasłuchiwania.", Toast.LENGTH_LONG).show()
-                  }
+                      addLine("JODA", "Nasłuchuję hasła „Joda”. Pozostaw widoczne powiadomienie JODA aktywna.")
+                  } catch (_: Exception) { Toast.makeText(this, "Nie udało się uruchomić nasłuchiwania.", Toast.LENGTH_LONG).show() }
               }
 
               private fun addLine(who: String, text: String) { transcript.append("\n" + who + ": " + text + "\n") }
-
               private fun listen() {
-                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-                      Toast.makeText(this, "Rozpoznawanie mowy niedostępne.", Toast.LENGTH_LONG).show(); return
-                  }
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio); return
-                  }
+                  if (!SpeechRecognizer.isRecognitionAvailable(this)) { Toast.makeText(this, "Rozpoznawanie mowy niedostępne.", Toast.LENGTH_LONG).show(); return }
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio); return }
                   val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                       putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                       putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
                   }
-                  try { startActivityForResult(i, requestSpeech) } catch (_: Exception) {
-                      Toast.makeText(this, "Nie udało się uruchomić mikrofonu.", Toast.LENGTH_LONG).show()
-                  }
+                  try { startActivityForResult(i, requestSpeech) } catch (_: Exception) { Toast.makeText(this, "Nie udało się uruchomić mikrofonu.", Toast.LENGTH_LONG).show() }
               }
 
               @Deprecated("Retained for compatibility")
@@ -586,10 +374,7 @@ jobs:
 
               private fun speak(text: String) { if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply") }
               override fun onInit(status: Int) {
-                  if (status == TextToSpeech.SUCCESS) {
-                      val r = tts.setLanguage(Locale("pl", "PL"))
-                      ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
-                  }
+                  if (status == TextToSpeech.SUCCESS) { val r = tts.setLanguage(Locale("pl", "PL")); ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED }
               }
 
               private fun saveNote() {
@@ -599,16 +384,10 @@ jobs:
                   prefs.edit().putString("notes", (old + "\n• " + note).trim()).apply()
                   input.setText(""); addLine("JODA", "Notatka zapisana w pamięci telefonu."); speak("Zapisałem notatkę.")
               }
-
-              private fun showMemory() {
-                  val notes = prefs.getString("notes", "").orEmpty()
-                  addLine("PAMIĘĆ", if (notes.isBlank()) "Brak zapisanych notatek." else notes)
-              }
-
+              private fun showMemory() { val notes = prefs.getString("notes", "").orEmpty(); addLine("PAMIĘĆ", if (notes.isBlank()) "Brak zapisanych notatek." else notes) }
               override fun onDestroy() {
                   if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
-                  executor.shutdownNow()
-                  super.onDestroy()
+                  executor.shutdownNow(); super.onDestroy()
               }
           }
           KOTLIN
@@ -617,7 +396,6 @@ jobs:
         run: |
           cat >> "$PROJECT_DIR/app/build.gradle.kts" <<'GRADLE'
 
-          // Keep Java and Kotlin bytecode targets consistent for Android builds.
           android {
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
