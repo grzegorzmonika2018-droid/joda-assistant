@@ -1,4 +1,3 @@
-
 name: Build JODA APK
 
 on:
@@ -10,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: joda-apk-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -18,66 +21,56 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Java
+      - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
+      - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          accept-android-sdk-licenses: true
-          packages: platform-tools
-concurrency: 
+          gradle-version: '8.9'
 
-      - name: Install Android packages
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
         run: |
+          yes | sdkmanager --licenses > /dev/null || true
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Check project archive
+      - name: Check and extract Android project
         run: |
           if [ ! -f "JODA-Android-projekt.zip" ]; then
-            echo "ERROR: JODA-Android-projekt.zip not found"
+            echo "ERROR: JODA-Android-projekt.zip was not found in the repository root."
             exit 1
           fi
-
-      - name: Extract project
-        run: |
+          unzip -t JODA-Android-projekt.zip
           mkdir -p source
           unzip -q JODA-Android-projekt.zip -d source
 
       - name: Find Android project
         run: |
-          PROJECT_FILE=$(find source -name settings.gradle.kts -print -quit)
-
+          PROJECT_FILE=$(find source -type f -name settings.gradle.kts -print -quit)
           if [ -z "$PROJECT_FILE" ]; then
-            PROJECT_FILE=$(find source -name settings.gradle -print -quit)
-          fi
-
-          if [ -z "$PROJECT_FILE" ]; then
-            echo "ERROR: Android Gradle project not found"
-            echo "Archive contents:"
-            find source -maxdepth 4 -type f | head -100
+            echo "ERROR: settings.gradle.kts was not found in the ZIP archive."
+            find source -maxdepth 6 -type f -print
             exit 1
           fi
 
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          test -f "$PROJECT_DIR/build.gradle.kts"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
-          echo "Found project: $PROJECT_DIR"
+          echo "Found Android project: $PROJECT_DIR"
 
-      - name: Build APK
-        run: gradle -p "$PROJECT_DIR" assembleDebug
+      - name: Build debug APK
+        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: JODA-APK
-          path: source/**/build/outputs/apk/debug/*.apk
+          name: JODA-debug-apk
+          path: source/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
-
