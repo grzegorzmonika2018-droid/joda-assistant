@@ -4,7 +4,8 @@ name: Build JODA APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -14,7 +15,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -28,7 +29,6 @@ jobs:
         with:
           gradle-version: '8.9'
 
-      
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
 
@@ -36,6 +36,12 @@ jobs:
         run: |
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Check project archive
+        run: |
+          if [ ! -f "JODA-Android-projekt.zip" ]; then
+            echo "ERROR: JODA-Android-projekt.zip not found"
+            exit 1
+          fi
 
       - name: Extract project
         run: |
@@ -44,12 +50,22 @@ jobs:
 
       - name: Find Android project
         run: |
-          PROJECT_DIR=$(dirname "$(find source -name settings.gradle.kts -print -quit)")
-          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
-            echo "Android project not found"
+          PROJECT_FILE=$(find source -name settings.gradle.kts -print -quit)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            PROJECT_FILE=$(find source -name settings.gradle -print -quit)
+          fi
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: Android Gradle project not found"
+            echo "Archive contents:"
+            find source -maxdepth 4 -type f | head -100
             exit 1
           fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Found project: $PROJECT_DIR"
 
       - name: Build APK
         run: gradle -p "$PROJECT_DIR" assembleDebug
@@ -60,4 +76,5 @@ jobs:
           name: JODA-APK
           path: source/**/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
 
