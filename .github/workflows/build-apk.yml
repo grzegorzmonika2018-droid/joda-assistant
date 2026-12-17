@@ -106,7 +106,7 @@ jobs:
           p.write_text(s)
           # Optional GPU libraries for on-device LiteRT-LM; CPU fallback remains available.
           if 'libOpenCL.so' not in s:
-              s = s.replace('<application', '<application\n        <uses-native-library android:name="libvndksupport.so" android:required="false" />\\n        <uses-native-library android:name="libOpenCL.so" android:required="false" />', 1)
+              s = s.replace('<application', '<application\n        <uses-native-library android:name="libvndksupport.so" android:required="false" />\n        <uses-native-library android:name="libOpenCL.so" android:required="false" />', 1)
               p.write_text(s)
           g = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
           gs = g.read_text()
@@ -908,7 +908,7 @@ jobs:
                   }
               }
 
-'''
+          '''
           if marker not in s: raise SystemExit("Nie znaleziono askAi w MainActivity")
           s = s.replace(marker, method + marker, 1)
           start = s.index(marker)
