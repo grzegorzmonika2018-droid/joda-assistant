@@ -72,7 +72,11 @@ jobs:
           MODEL_DIR=$(find /tmp/vosk-pl -mindepth 1 -maxdepth 1 -type d -print -quit)
           test -d "$MODEL_DIR"
           mv "$MODEL_DIR" "$PROJECT_DIR/app/src/main/assets/model"
-          echo "Polish offline model installed in app assets"
+          # Vosk StorageService.unpack requires this marker file in every model folder.
+          printf '%s\\n' "darek-vosk-model-small-pl-0.22" > "$PROJECT_DIR/app/src/main/assets/model/uuid"
+          test -s "$PROJECT_DIR/app/src/main/assets/model/uuid"
+          test -d "$PROJECT_DIR/app/src/main/assets/model/am"
+          echo "Polish offline model installed with required Vosk UUID marker"
 
       - name: Add Darek wake-word foreground service
         run: |
@@ -154,7 +158,7 @@ jobs:
                       },
                       { error ->
                           Log.e("DarekWake", "Nie udało się załadować polskiego modelu", error)
-                          updateNotification("Błąd modelu mowy. Uruchom aplikację ponownie.")
+                          updateNotification("Błąd modelu mowy: " + (error.message ?: "nieznany błąd") + ". Uruchom Darka ponownie.")
                       })
               }
 
