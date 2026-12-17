@@ -377,6 +377,14 @@ jobs:
               }
 
               private fun askAi(message: String) {
+                  val core = DarekCore(this)
+                  val localReply = core.handleLocalCommand(message)
+                  if (localReply != null) {
+                      addLine("TY", message)
+                      addLine("Darek", localReply)
+                      speak(localReply)
+                      return
+                  }
                   val key = prefs.getString("gemini_key", "").orEmpty()
                   if (key.isBlank()) { addLine("Darek", "Najpierw wybierz „Ustaw AI / klucz API”."); speak("Najpierw ustaw klucz API."); return }
                   addLine("TY", message); send.isEnabled = false; send.text = "Darek myśli…"
@@ -576,28 +584,6 @@ jobs:
                   value.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
           }
           KOTLIN
-
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
-          s = p.read_text()
-          old = """              private fun askAi(message: String) {
-                  val key = prefs.getString("gemini_key", "").orEmpty()"""
-          new = """              private fun askAi(message: String) {
-                  val core = DarekCore(this)
-                  val localReply = core.handleLocalCommand(message)
-                  if (localReply != null) {
-                      addLine("TY", message)
-                      addLine("Darek", localReply)
-                      speak(localReply)
-                      return
-                  }
-                  val key = prefs.getString("gemini_key", "").orEmpty()"""
-          if old not in s:
-              raise SystemExit("Could not find askAi insertion point; refusing to alter MainActivity")
-          p.write_text(s.replace(old, new, 1))
-          PY
 
       - name: Align Java and Kotlin JVM targets
         run: |
