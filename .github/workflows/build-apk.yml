@@ -1034,12 +1034,11 @@ jobs:
           root=Path(os.environ["PROJECT_DIR"])
           p=root/"app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s=p.read_text()
-          old='''                          val local = DarekCore(this).handleLocalCommand(message)
-                          val reply = local ?: DarekLocalAI.answer(this, message)'''
-          new='''                          val phone = DarekPhoneActions.handle(this, message)
+          old='''val reply = local ?: DarekLocalAI.answer(this, message)'''
+          new='''val phone = DarekPhoneActions.handle(this, message)
                           val local = phone ?: DarekCore(this).handleLocalCommand(message)
                           val reply = local ?: DarekLocalAI.answer(this, message)'''
-          if old not in s: raise SystemExit("Nie znaleziono miejsca podłączenia komend telefonu w WakeWordService")
+          if old not in s: raise SystemExit("Nie znaleziono wywołania lokalnego AI w WakeWordService")
           p.write_text(s.replace(old,new,1))
           PY
 
