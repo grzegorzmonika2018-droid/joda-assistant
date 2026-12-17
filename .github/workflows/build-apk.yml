@@ -245,22 +245,112 @@ jobs:
                   return words.any { it == "darek" }
               }
 
+              private var speechRecognizer: android.speech.SpeechRecognizer? = null
+              private var voiceTts: android.speech.tts.TextToSpeech? = null
+              private val mainHandler = Handler(Looper.getMainLooper())
+              private val voiceExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
               private fun wakeUp() {
                   val now = SystemClock.elapsedRealtime()
                   if (now - lastWake < 7000 || !triggered.compareAndSet(false, true)) return
                   lastWake = now
                   running = false
                   try { audioRecord?.stop() } catch (_: Exception) {}
-                  updateNotification("Usłyszałem „Darek” — otwieram rozmowę")
+                  updateNotification("Darek usłyszał hasło — słucham polecenia")
+                  mainHandler.postDelayed({ startCommandListening() }, 700)
+              }
+
+              private fun startCommandListening() {
                   try {
-                      val open = Intent(this, MainActivity::class.java).apply {
-                          action = ACTION_WAKE
-                          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                      if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+                          speakInBackground("Rozpoznawanie mowy nie jest dostępne."); return
                       }
-                      startActivity(open)
-                  } catch (e: Exception) {
-                      Log.e("DarekWake", "Nie można otworzyć rozmowy z tła", e)
+                      speechRecognizer?.destroy()
+                      speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
+                      speechRecognizer?.setRecognitionListener(object : android.speech.RecognitionListener {
+                          override fun onReadyForSpeech(params: Bundle?) { updateNotification("Darek słucha Twojego polecenia") }
+                          override fun onBeginningOfSpeech() {}
+                          override fun onRmsChanged(rmsdB: Float) {}
+                          override fun onBufferReceived(buffer: ByteArray?) {}
+                          override fun onEndOfSpeech() { updateNotification("Darek analizuje polecenie") }
+                          override fun onError(error: Int) { Log.w("DarekWake", "SpeechRecognizer error: $error"); speakInBackground("Nie dosłyszałem. Powiedz jeszcze raz Darek.") }
+                          override fun onResults(results: Bundle?) {
+                              val words = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                              if (words.isBlank()) speakInBackground("Nie usłyszałem polecenia.") else answerInBackground(words)
+                          }
+                          override fun onPartialResults(partialResults: Bundle?) {}
+                          override fun onEvent(eventType: Int, params: Bundle?) {}
+                      })
+                      val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                          putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                          putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
+                          putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+                      }
+                      speechRecognizer?.startListening(intent)
+                  } catch (e: Exception) { Log.e("DarekWake", "Speech start failed", e); speakInBackground("Nie mogę uruchomić rozpoznawania mowy.") }
+              }
+
+              private fun answerInBackground(message: String) {
+                  updateNotification("Darek przetwarza polecenie")
+                  voiceExecutor.execute {
+                      try {
+                          val local = DarekCore(this).handleLocalCommand(message)
+                          if (local != null) { speakInBackground(local); return@execute }
+                          val prefs = getSharedPreferences("joda_memory", MODE_PRIVATE)
+                          val key = prefs.getString("gemini_key", "").orEmpty()
+                          if (key.isBlank()) { speakInBackground("Najpierw dodaj klucz API Gemini w aplikacji."); return@execute }
+                          val history = org.json.JSONArray(prefs.getString("ai_history", "[]").orEmpty())
+                          history.put(org.json.JSONObject().put("role", "user").put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", message))))
+                          val contents = org.json.JSONArray()
+                          for (i in (history.length() - 12).coerceAtLeast(0) until history.length()) contents.put(history.getJSONObject(i))
+                          val body = org.json.JSONObject()
+                              .put("systemInstruction", org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", "Jesteś Darek, osobisty asystent użytkownika. Odpowiadaj po polsku, naturalnie i konkretnie."))))
+                              .put("contents", contents).put("generationConfig", org.json.JSONObject().put("temperature", 0.7).put("maxOutputTokens", 500))
+                          val conn = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent").openConnection() as java.net.HttpURLConnection
+                          conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 60000; conn.doOutput = true
+                          conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("x-goog-api-key", key)
+                          conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                          val code = conn.responseCode
+                          val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                          val raw = stream.bufferedReader().use { it.readText() }; conn.disconnect()
+                          if (code !in 200..299) throw Exception("Google AI HTTP " + code)
+                          val reply = org.json.JSONObject(raw).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                          history.put(org.json.JSONObject().put("role", "model").put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", reply))))
+                          while (history.length() > 20) history.remove(0)
+                          prefs.edit().putString("ai_history", history.toString()).apply()
+                          speakInBackground(reply)
+                      } catch (e: Exception) { Log.e("DarekWake", "AI request failed", e); speakInBackground("Nie udało mi się uzyskać odpowiedzi z internetu. Sprawdź połączenie i klucz API.") }
                   }
+              }
+
+              private fun speakInBackground(text: String) {
+                  mainHandler.post {
+                      try {
+                          if (voiceTts == null) {
+                              voiceTts = android.speech.tts.TextToSpeech(applicationContext) { status ->
+                                  if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                                      voiceTts?.language = java.util.Locale("pl", "PL")
+                                      voiceTts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "darek_reply")
+                                      mainHandler.postDelayed({ restartWakeAfterReply() }, (text.length * 100L).coerceIn(3000L, 20000L))
+                                  } else restartWakeAfterReply()
+                              }
+                          } else {
+                              voiceTts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "darek_reply")
+                              mainHandler.postDelayed({ restartWakeAfterReply() }, (text.length * 100L).coerceIn(3000L, 20000L))
+                          }
+                          updateNotification("Darek odpowiada głosem")
+                      } catch (e: Exception) { Log.e("DarekWake", "TTS failed", e); restartWakeAfterReply() }
+                  }
+              }
+
+              private fun restartWakeAfterReply() {
+                  if (!running && !triggered.get()) return
+                  try { speechRecognizer?.cancel(); speechRecognizer?.destroy() } catch (_: Exception) {}
+                  speechRecognizer = null
+                  triggered.set(false)
+                  running = true
+                  if (model != null) startAudioLoop()
+                  updateNotification("Czekam na hasło Darek — tryb lokalny")
               }
 
               private fun createChannel() {
@@ -292,6 +382,11 @@ jobs:
                   worker?.interrupt()
                   try { audioRecord?.release() } catch (_: Exception) {}
                   audioRecord = null
+                  try { speechRecognizer?.cancel(); speechRecognizer?.destroy() } catch (_: Exception) {}
+                  speechRecognizer = null
+                  try { voiceTts?.stop(); voiceTts?.shutdown() } catch (_: Exception) {}
+                  voiceTts = null
+                  voiceExecutor.shutdownNow()
                   try { model?.close() } catch (_: Exception) {}
                   model = null
                   if (cpuLock?.isHeld == true) cpuLock?.release()
