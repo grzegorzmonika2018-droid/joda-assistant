@@ -63,6 +63,17 @@ jobs:
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+      - name: Download offline Polish wake-word model
+        run: |
+          mkdir -p "$PROJECT_DIR/app/src/main/assets"
+          curl -L --fail --retry 3 "https://alphacephei.com/vosk/models/vosk-model-small-pl-0.22.zip" -o /tmp/vosk-pl.zip
+          mkdir -p /tmp/vosk-pl
+          unzip -q /tmp/vosk-pl.zip -d /tmp/vosk-pl
+          MODEL_DIR=$(find /tmp/vosk-pl -mindepth 1 -maxdepth 1 -type d -print -quit)
+          test -d "$MODEL_DIR"
+          mv "$MODEL_DIR" "$PROJECT_DIR/app/src/main/assets/model"
+          echo "Polish offline model installed in app assets"
+
       - name: Add Darek wake-word foreground service
         run: |
           mkdir -p "$PROJECT_DIR/app/src/main/java/pl/joda/assistant"
@@ -80,121 +91,148 @@ jobs:
           s = s.replace('        <activity android:name=".MainActivity"', '''        <service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />
           <activity android:name=".MainActivity"''')
           p.write_text(s)
+          g = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
+          gs = g.read_text()
+          if 'com.alphacephei:vosk-android' not in gs:
+              import re
+              gs, n = re.subn(r'dependencies\\s*\\{', 'dependencies {\\n    implementation("com.alphacephei:vosk-android:0.3.75")', gs, count=1)
+              if n != 1: raise SystemExit("Could not add Vosk dependency")
+              g.write_text(gs)
           PY
           cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/WakeWordService.kt" <<'KOTLIN'
           package pl.joda.assistant
 
           import android.app.*
           import android.content.Intent
+          import android.media.AudioFormat
+          import android.media.AudioRecord
+          import android.media.MediaRecorder
           import android.os.*
-          import android.speech.*
-          import android.speech.tts.TextToSpeech
-          import java.util.Locale
+          import android.util.Log
+          import org.json.JSONObject
+          import org.vosk.Model
+          import org.vosk.Recognizer
+          import org.vosk.android.StorageService
+          import java.util.concurrent.atomic.AtomicBoolean
 
           class WakeWordService : Service() {
-              private val handler = Handler(Looper.getMainLooper())
-              private var recognizer: SpeechRecognizer? = null
-              private var active = false
-              private var restarting = false
-              private var lastWake = 0L
-              private var tts: TextToSpeech? = null
-              private var ttsReady = false
+              @Volatile private var running = false
+              @Volatile private var model: Model? = null
+              private var audioRecord: AudioRecord? = null
+              private var worker: Thread? = null
               private var cpuLock: PowerManager.WakeLock? = null
+              private val triggered = AtomicBoolean(false)
+              private var lastWake = 0L
 
               override fun onCreate() {
                   super.onCreate()
                   createChannel()
                   val pm = getSystemService(POWER_SERVICE) as PowerManager
-                  cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Darek:WakeListening").apply { setReferenceCounted(false); acquire() }
-                  startForeground(NOTIFICATION_ID, notification("Nasłuchuję hasła „Darek”"))
-                  tts = TextToSpeech(applicationContext) { status ->
-                      if (status == TextToSpeech.SUCCESS) {
-                          val engine = tts
-                          if (engine != null) {
-                              val polish = engine.voices?.filter { it.locale.language == "pl" }.orEmpty()
-                              val male = polish.firstOrNull { v ->
-                                  val n = v.name.lowercase(Locale.ROOT)
-                                  n.contains("male") || n.contains("masculine") || n.contains("man") || n.contains("meski") || n.contains("męski")
-                              }
-                              if (male != null) engine.voice = male
-                              val result = engine.setLanguage(Locale("pl", "PL"))
-                              ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
-                          }
-                      }
+                  cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Darek:OfflineWakeWord").apply {
+                      setReferenceCounted(false)
+                      acquire()
                   }
+                  startForeground(NOTIFICATION_ID, notification("Przygotowuję lokalne rozpoznawanie hasła"))
+                  StorageService.unpack(this, "model", "darek-model",
+                      { loaded ->
+                          model = loaded
+                          if (running) startAudioLoop()
+                      },
+                      { error ->
+                          Log.e("DarekWake", "Nie udało się załadować polskiego modelu", error)
+                          updateNotification("Błąd modelu mowy. Uruchom aplikację ponownie.")
+                      })
               }
 
               override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
-                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-                      updateNotification("Rozpoznawanie mowy niedostępne")
+                  if (intent?.action == ACTION_STOP) {
                       stopSelf()
                       return START_NOT_STICKY
                   }
-                  if (!active) { active = true; beginListening() }
+                  running = true
+                  if (model != null && worker == null) startAudioLoop()
                   return START_STICKY
               }
 
-              private fun beginListening() {
-                  if (!active) return
-                  try {
-                      recognizer?.destroy()
-                      recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-                      recognizer?.setRecognitionListener(object : RecognitionListener {
-                          override fun onReadyForSpeech(params: Bundle?) {}
-                          override fun onBeginningOfSpeech() {}
-                          override fun onRmsChanged(rmsdB: Float) {}
-                          override fun onBufferReceived(buffer: ByteArray?) {}
-                          override fun onEndOfSpeech() {}
-                          override fun onError(error: Int) { scheduleRestart(1000) }
-                          override fun onResults(results: Bundle?) {
-                              val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                              if (heard.contains("darek", ignoreCase = true)) wakeUp()
-                              scheduleRestart(500)
+              private fun startAudioLoop() {
+                  if (!running || worker != null || model == null) return
+                  worker = Thread({
+                      var recognizer: Recognizer? = null
+                      try {
+                          recognizer = Recognizer(model, 16000.0f, "[\\"darek\\"]")
+                          val minBuffer = AudioRecord.getMinBufferSize(
+                              16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                          val bufferSize = maxOf(minBuffer, 8192)
+                          val recorder = AudioRecord(
+                              MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                              16000,
+                              AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT,
+                              bufferSize
+                          )
+                          if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                              recorder.release()
+                              throw IllegalStateException("AudioRecord nie został zainicjalizowany")
                           }
-                          override fun onPartialResults(partialResults: Bundle?) {
-                              val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                              if (heard.contains("darek", ignoreCase = true)) wakeUp()
+                          audioRecord = recorder
+                          recorder.startRecording()
+                          updateNotification("Czekam na hasło „Darek” — tryb lokalny")
+                          val buffer = ShortArray(4096)
+                          while (running && !Thread.currentThread().isInterrupted) {
+                              val count = recorder.read(buffer, 0, buffer.size)
+                              if (count > 0) {
+                                  if (recognizer.acceptWaveForm(buffer, count)) {
+                                      val text = JSONObject(recognizer.result).optString("text", "")
+                                      if (containsWake(text)) wakeUp()
+                                  } else {
+                                      val partial = JSONObject(recognizer.partialResult).optString("partial", "")
+                                      if (containsWake(partial)) wakeUp()
+                                  }
+                              } else if (count < 0) {
+                                  Log.w("DarekWake", "AudioRecord read error: $count")
+                                  break
+                              }
                           }
-                          override fun onEvent(eventType: Int, params: Bundle?) {}
-                      })
-                      val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                          putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                          putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
-                          putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                          putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                      } catch (e: Exception) {
+                          Log.e("DarekWake", "Błąd lokalnego nasłuchiwania", e)
+                          updateNotification("Problem z mikrofonem: sprawdź uprawnienia")
+                      } finally {
+                          try { recognizer?.close() } catch (_: Exception) {}
+                          try { audioRecord?.stop() } catch (_: Exception) {}
+                          try { audioRecord?.release() } catch (_: Exception) {}
+                          audioRecord = null
+                          worker = null
+                          if (running && model != null && !triggered.get()) {
+                              Handler(Looper.getMainLooper()).postDelayed({ if (running) startAudioLoop() }, 1500)
+                          }
                       }
-                      recognizer?.startListening(request)
-                  } catch (_: Exception) { scheduleRestart(2000) }
+                  }, "Darek-WakeWord-Audio")
+                  worker?.start()
+              }
+
+              private fun containsWake(text: String): Boolean {
+                  val normalized = text.lowercase()
+                      .replace(Regex("[^\\p{L} ]"), " ")
+                      .trim()
+                  return normalized.split(Regex("\\s+")).any { it == "darek" || it == "darek" }
               }
 
               private fun wakeUp() {
                   val now = SystemClock.elapsedRealtime()
-                  if (now - lastWake < 8000) return
+                  if (now - lastWake < 7000 || !triggered.compareAndSet(false, true)) return
                   lastWake = now
-                  active = false
-                  restarting = false
-                  handler.removeCallbacksAndMessages(null)
-                  recognizer?.cancel()
-                  recognizer?.destroy()
-                  recognizer = null
-                  updateNotification("Usłyszałem „Darek” — uruchamiam rozmowę")
-                  if (ttsReady) tts?.speak("Słucham. Co mogę dla Ciebie zrobić?", TextToSpeech.QUEUE_FLUSH, null, "darek_wake")
+                  running = false
+                  try { audioRecord?.stop() } catch (_: Exception) {}
+                  updateNotification("Usłyszałem „Darek” — otwieram rozmowę")
                   try {
                       val open = Intent(this, MainActivity::class.java).apply {
                           action = ACTION_WAKE
                           addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                       }
                       startActivity(open)
-                  } catch (_: Exception) {
-                      updateNotification("Darek usłyszała hasło. Dotknij powiadomienia, aby przejść do rozmowy.")
+                  } catch (e: Exception) {
+                      Log.e("DarekWake", "Nie można otworzyć rozmowy z tła", e)
                   }
-              }
-
-              private fun scheduleRestart(delay: Long) {
-                  if (restarting || !active) return
-                  restarting = true
-                  handler.postDelayed({ restarting = false; if (active) beginListening() }, delay)
               }
 
               private fun createChannel() {
@@ -210,7 +248,7 @@ jobs:
                   val stop = Intent(this, WakeWordService::class.java).setAction(ACTION_STOP)
                   val stopPending = PendingIntent.getService(this, 2, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                   val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
-                  return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Darek aktywna")
+                  return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Darek aktywny")
                       .setContentText(message).setContentIntent(openPending).setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "Wyłącz", stopPending).build()
               }
@@ -220,13 +258,14 @@ jobs:
               }
 
               override fun onDestroy() {
-                  active = false
-                  handler.removeCallbacksAndMessages(null)
-                  recognizer?.cancel()
-                  recognizer?.destroy()
-                  recognizer = null
-                  tts?.stop()
-                  tts?.shutdown()
+                  running = false
+                  triggered.set(true)
+                  try { audioRecord?.stop() } catch (_: Exception) {}
+                  worker?.interrupt()
+                  try { audioRecord?.release() } catch (_: Exception) {}
+                  audioRecord = null
+                  try { model?.close() } catch (_: Exception) {}
+                  model = null
                   if (cpuLock?.isHeld == true) cpuLock?.release()
                   cpuLock = null
                   super.onDestroy()
