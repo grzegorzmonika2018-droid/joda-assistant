@@ -862,7 +862,7 @@ jobs:
                       )
                       loadedPath = file.absolutePath
                   }
-                  checkNotNull(conversation).sendMessage(userMessage)
+                  checkNotNull(conversation).sendMessage(userMessage).toString()
               }
 
               private fun closeLocked() {
