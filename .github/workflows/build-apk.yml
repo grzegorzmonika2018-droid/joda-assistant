@@ -160,7 +160,8 @@ jobs:
                   worker = Thread({
                       var recognizer: Recognizer? = null
                       try {
-                          recognizer = Recognizer(model, 16000.0f, "[\\"darek\\"]")
+                          val activeModel = model ?: throw IllegalStateException("Model mowy nie jest gotowy")
+                          recognizer = Recognizer(activeModel, 16000.0f, "[\\"darek\\"]")
                           val minBuffer = AudioRecord.getMinBufferSize(
                               16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                           val bufferSize = maxOf(minBuffer, 8192)
