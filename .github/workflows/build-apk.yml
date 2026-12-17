@@ -81,8 +81,9 @@ jobs:
         run: |
           mkdir -p "$PROJECT_DIR/app/src/main/java/pl/joda/assistant"
           python3 - <<'PY'
+          import os
           from pathlib import Path
-          p = Path("$PROJECT_DIR/app/src/main/AndroidManifest.xml")
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/AndroidManifest.xml"
           s = p.read_text()
           s = s.replace('    <uses-permission android:name="android.permission.RECORD_AUDIO" />', '''    <uses-permission android:name="android.permission.RECORD_AUDIO" />
               <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
