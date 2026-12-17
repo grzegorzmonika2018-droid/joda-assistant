@@ -66,6 +66,17 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Found Android project: $PROJECT_DIR"
 
+      - name: Inspect Android entry point for wake-word integration
+        run: |
+          echo "===== APP FILE TREE ====="
+          find "$PROJECT_DIR/app/src/main" -type f -maxdepth 12 -print
+          echo "===== MANIFEST ====="
+          cat "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          echo "===== MAIN ACTIVITY ====="
+          find "$PROJECT_DIR/app/src/main" -type f -name 'MainActivity.kt' -exec cat {} \;
+          echo "===== APP GRADLE ====="
+          cat "$PROJECT_DIR/app/build.gradle.kts"
+
       - name: Align Java and Kotlin JVM targets
         run: |
           cat >> "$PROJECT_DIR/app/build.gradle.kts" <<'GRADLE'
