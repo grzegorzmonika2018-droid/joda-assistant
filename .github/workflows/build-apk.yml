@@ -61,6 +61,8 @@ jobs:
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
           test -f "$PROJECT_DIR/build.gradle.kts"
           test -f "$PROJECT_DIR/app/build.gradle.kts"
+          # LiteRT-LM 0.18.0 is built with Kotlin metadata 2.4.0.
+          find "$PROJECT_DIR" -type f \( -name "*.gradle" -o -name "*.gradle.kts" \) -exec sed -i "s/2.0.21/2.4.0/g" {} +
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Download offline Polish wake-word model
