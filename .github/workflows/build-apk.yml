@@ -1034,7 +1034,8 @@ jobs:
           root=Path(os.environ["PROJECT_DIR"])
           p=root/"app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s=p.read_text()
-          old='''val reply = local ?: DarekLocalAI.answer(this, message)'''
+          old='''val local = DarekCore(this).handleLocalCommand(message)
+                          val reply = local ?: DarekLocalAI.answer(this, message)'''
           new='''val phone = DarekPhoneActions.handle(this, message)
                           val local = phone ?: DarekCore(this).handleLocalCommand(message)
                           val reply = local ?: DarekLocalAI.answer(this, message)'''
