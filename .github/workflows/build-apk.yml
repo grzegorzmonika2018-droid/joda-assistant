@@ -149,6 +149,7 @@ jobs:
                       stopSelf()
                       return START_NOT_STICKY
                   }
+                  triggered.set(false)
                   running = true
                   if (model != null && worker == null) startAudioLoop()
                   return START_STICKY
@@ -341,6 +342,7 @@ jobs:
 
               private fun startVoiceAfterWake() {
                   addLine("Darek", "Słucham. Powiedz, czego potrzebujesz.")
+                  speak("Słucham. Co mogę dla Ciebie zrobić?")
                   Handler(Looper.getMainLooper()).postDelayed({ if (!isFinishing) listen() }, 1800)
               }
 
