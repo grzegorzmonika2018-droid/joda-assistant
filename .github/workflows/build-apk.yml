@@ -1061,6 +1061,40 @@ jobs:
           }
           GRADLE
 
+      - name: Fix microphone ownership during wake-word handoff
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          replacements = [
+              (
+                  "                      var recognizer: Recognizer? = null\n                      try {",
+                  "                      var recognizer: Recognizer? = null\n                      var ownedRecorder: AudioRecord? = null\n                      try {"
+              ),
+              (
+                  "                          )\n                          if (recorder.state != AudioRecord.STATE_INITIALIZED) {",
+                  "                          )\n                          ownedRecorder = recorder\n                          if (recorder.state != AudioRecord.STATE_INITIALIZED) {"
+              ),
+              (
+                  "                          try { recognizer?.close() } catch (_: Exception) {}\n                          try { audioRecord?.stop() } catch (_: Exception) {}\n                          try { audioRecord?.release() } catch (_: Exception) {}\n                          audioRecord = null\n                          worker = null",
+                  "                          try { recognizer?.close() } catch (_: Exception) {}\n                          try { ownedRecorder?.stop() } catch (_: Exception) {}\n                          try { ownedRecorder?.release() } catch (_: Exception) {}\n                          if (audioRecord === ownedRecorder) audioRecord = null\n                          worker = null"
+              ),
+              (
+                  "                          try { recorder?.release() } catch (_: Exception) {}\n                          audioRecord = null\n                          try { commandRecognizer?.close() } catch (_: Exception) {}",
+                  "                          try { recorder?.release() } catch (_: Exception) {}\n                          if (audioRecord === recorder) audioRecord = null\n                          try { commandRecognizer?.close() } catch (_: Exception) {}"
+              )
+          ]
+          for old, new in replacements:
+              count = s.count(old)
+              if count != 1:
+                  raise SystemExit(f"Patch przerwany: oczekiwano jednego wystąpienia, znaleziono {count}: {old[:90]!r}")
+              s = s.replace(old, new, 1)
+          p.write_text(s)
+          print("Naprawiono własność AudioRecord: wątek nasłuchu nie zwalnia już mikrofonu przejętego przez rozpoznawanie polecenia.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
