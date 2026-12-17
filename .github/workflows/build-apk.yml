@@ -43,13 +43,13 @@ jobs:
 
       - name: Check and extract Android project
         run: |
-          if [ ! -f "Darek-Android-projekt.zip" ]; then
-            echo "ERROR: Darek-Android-projekt.zip was not found in the repository root."
+          if [ ! -f "JODA-Android-projekt.zip" ]; then
+            echo "ERROR: JODA-Android-projekt.zip was not found in the repository root."
             exit 1
           fi
-          unzip -t Darek-Android-projekt.zip
+          unzip -t JODA-Android-projekt.zip
           mkdir -p source
-          unzip -q Darek-Android-projekt.zip -d source
+          unzip -q JODA-Android-projekt.zip -d source
 
       - name: Find Android project
         run: |
