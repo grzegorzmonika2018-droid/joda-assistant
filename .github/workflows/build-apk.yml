@@ -1,4 +1,4 @@
-name: Build JODA APK
+name: Build Darek APK
 
 on:
   workflow_dispatch:
@@ -43,13 +43,13 @@ jobs:
 
       - name: Check and extract Android project
         run: |
-          if [ ! -f "JODA-Android-projekt.zip" ]; then
-            echo "ERROR: JODA-Android-projekt.zip was not found in the repository root."
+          if [ ! -f "Darek-Android-projekt.zip" ]; then
+            echo "ERROR: Darek-Android-projekt.zip was not found in the repository root."
             exit 1
           fi
-          unzip -t JODA-Android-projekt.zip
+          unzip -t Darek-Android-projekt.zip
           mkdir -p source
-          unzip -q JODA-Android-projekt.zip -d source
+          unzip -q Darek-Android-projekt.zip -d source
 
       - name: Find Android project
         run: |
@@ -63,7 +63,7 @@ jobs:
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
-      - name: Add JODA wake-word foreground service
+      - name: Add Darek wake-word foreground service
         run: |
           mkdir -p "$PROJECT_DIR/app/src/main/java/pl/joda/assistant"
           python3 - <<'PY'
@@ -102,7 +102,7 @@ jobs:
               override fun onCreate() {
                   super.onCreate()
                   createChannel()
-                  startForeground(NOTIFICATION_ID, notification("Nasłuchuję hasła „Joda”"))
+                  startForeground(NOTIFICATION_ID, notification("Nasłuchuję hasła „Darek”"))
                   tts = TextToSpeech(applicationContext) { status ->
                       if (status == TextToSpeech.SUCCESS) {
                           ttsReady = (tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
@@ -135,12 +135,12 @@ jobs:
                           override fun onError(error: Int) { scheduleRestart(1000) }
                           override fun onResults(results: Bundle?) {
                               val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                              if (heard.contains("joda", ignoreCase = true)) wakeUp()
+                              if (heard.contains("darek", ignoreCase = true)) wakeUp()
                               scheduleRestart(500)
                           }
                           override fun onPartialResults(partialResults: Bundle?) {
                               val heard = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                              if (heard.contains("joda", ignoreCase = true)) wakeUp()
+                              if (heard.contains("darek", ignoreCase = true)) wakeUp()
                           }
                           override fun onEvent(eventType: Int, params: Bundle?) {}
                       })
@@ -158,8 +158,8 @@ jobs:
                   val now = SystemClock.elapsedRealtime()
                   if (now - lastWake < 8000) return
                   lastWake = now
-                  updateNotification("Usłyszałem „Joda” — uruchamiam rozmowę")
-                  if (ttsReady) tts?.speak("Słucham. Co mogę dla Ciebie zrobić?", TextToSpeech.QUEUE_FLUSH, null, "joda_wake")
+                  updateNotification("Usłyszałem „Darek” — uruchamiam rozmowę")
+                  if (ttsReady) tts?.speak("Słucham. Co mogę dla Ciebie zrobić?", TextToSpeech.QUEUE_FLUSH, null, "darek_wake")
                   try {
                       val open = Intent(this, MainActivity::class.java).apply {
                           action = ACTION_WAKE
@@ -167,7 +167,7 @@ jobs:
                       }
                       startActivity(open)
                   } catch (_: Exception) {
-                      updateNotification("JODA usłyszała hasło. Dotknij powiadomienia, aby przejść do rozmowy.")
+                      updateNotification("Darek usłyszała hasło. Dotknij powiadomienia, aby przejść do rozmowy.")
                   }
               }
 
@@ -180,7 +180,7 @@ jobs:
               private fun createChannel() {
                   if (Build.VERSION.SDK_INT >= 26) {
                       getSystemService(NotificationManager::class.java).createNotificationChannel(
-                          NotificationChannel(CHANNEL_ID, "JODA — nasłuchiwanie", NotificationManager.IMPORTANCE_LOW))
+                          NotificationChannel(CHANNEL_ID, "Darek — nasłuchiwanie", NotificationManager.IMPORTANCE_LOW))
                   }
               }
 
@@ -190,7 +190,7 @@ jobs:
                   val stop = Intent(this, WakeWordService::class.java).setAction(ACTION_STOP)
                   val stopPending = PendingIntent.getService(this, 2, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                   val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
-                  return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("JODA aktywna")
+                  return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Darek aktywna")
                       .setContentText(message).setContentIntent(openPending).setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "Wyłącz", stopPending).build()
               }
@@ -216,13 +216,13 @@ jobs:
                   const val ACTION_START = "pl.joda.assistant.START_WAKE"
                   const val ACTION_STOP = "pl.joda.assistant.STOP_WAKE"
                   const val ACTION_WAKE = "pl.joda.assistant.WAKE_DETECTED"
-                  private const val CHANNEL_ID = "joda_wake"
+                  private const val CHANNEL_ID = "darek_wake"
                   private const val NOTIFICATION_ID = 7101
               }
           }
           KOTLIN
 
-      - name: Add Gemini AI chat to JODA
+      - name: Add Gemini AI chat to Darek
         run: |
           cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/MainActivity.kt" <<'KOTLIN'
           package pl.joda.assistant
@@ -264,7 +264,7 @@ jobs:
                   buildUi()
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
                       requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
-                  addLine("JODA", "Cześć! Jestem Joda. Ustaw klucz API Gemini i włącz nasłuchiwanie, aby rozpocząć rozmowę głosem.")
+                  addLine("Darek", "Cześć! Jestem Darek. Ustaw klucz API Gemini i włącz nasłuchiwanie, aby rozpocząć rozmowę głosem.")
                   if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()
               }
 
@@ -275,21 +275,21 @@ jobs:
               }
 
               private fun startVoiceAfterWake() {
-                  addLine("JODA", "Słucham. Powiedz, czego potrzebujesz.")
+                  addLine("Darek", "Słucham. Powiedz, czego potrzebujesz.")
                   Handler(Looper.getMainLooper()).postDelayed({ if (!isFinishing) listen() }, 1800)
               }
 
               private fun buildUi() {
                   val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(22, 24, 22, 18); setBackgroundColor(0xFF07111F.toInt()) }
-                  val title = TextView(this).apply { text = "J O D A\nTwój prywatny asystent AI"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(0xFF7BD3FF.toInt()) }
+                  val title = TextView(this).apply { text = "D A R E K\nTwój prywatny asystent AI"; textSize = 24f; gravity = Gravity.CENTER; setTextColor(0xFF7BD3FF.toInt()) }
                   transcript = TextView(this).apply { textSize = 16f; setTextColor(0xFFEAF5FF.toInt()); setPadding(12, 12, 12, 12) }
                   val scroll = ScrollView(this).apply { addView(transcript) }
                   input = EditText(this).apply { hint = "Napisz do Jody…"; setTextColor(-1); setHintTextColor(0xFF91A4B8.toInt()) }
                   send = Button(this).apply { text = "Wyślij do AI"; setOnClickListener { val msg = input.text.toString().trim(); if (msg.isNotEmpty()) { input.setText(""); askAi(msg) } } }
                   val mic = Button(this).apply { text = "🎙 Mów do Jody"; setOnClickListener { listen() } }
                   val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }
-                  val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Joda”"; setOnClickListener { startWake() } }
-                  val stop = Button(this).apply { text = "Wyłącz nasłuchiwanie"; setOnClickListener { stopService(Intent(this@MainActivity, WakeWordService::class.java)); addLine("JODA", "Nasłuchiwanie wyłączone.") } }
+                  val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Darek”"; setOnClickListener { startWake() } }
+                  val stop = Button(this).apply { text = "Wyłącz nasłuchiwanie"; setOnClickListener { stopService(Intent(this@MainActivity, WakeWordService::class.java)); addLine("Darek", "Nasłuchiwanie wyłączone.") } }
                   val save = Button(this).apply { text = "Zapisz notatkę"; setOnClickListener { saveNote() } }
                   val memory = Button(this).apply { text = "Pokaż pamięć"; setOnClickListener { showMemory() } }
                   root.addView(title); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -305,14 +305,14 @@ jobs:
                   AlertDialog.Builder(this).setTitle("Połącz JODĘ z AI").setView(box)
                       .setPositiveButton("Zapisz") { _, _ ->
                           val k = field.text.toString().trim()
-                          if (k.isNotEmpty()) { prefs.edit().putString("gemini_key", k).apply(); addLine("JODA", "Klucz zapisany. Możemy rozmawiać.") }
+                          if (k.isNotEmpty()) { prefs.edit().putString("gemini_key", k).apply(); addLine("Darek", "Klucz zapisany. Możemy rozmawiać.") }
                       }.setNegativeButton("Anuluj", null).show()
               }
 
               private fun askAi(message: String) {
                   val key = prefs.getString("gemini_key", "").orEmpty()
-                  if (key.isBlank()) { addLine("JODA", "Najpierw wybierz „Ustaw AI / klucz API”."); speak("Najpierw ustaw klucz API."); return }
-                  addLine("TY", message); send.isEnabled = false; send.text = "JODA myśli…"
+                  if (key.isBlank()) { addLine("Darek", "Najpierw wybierz „Ustaw AI / klucz API”."); speak("Najpierw ustaw klucz API."); return }
+                  addLine("TY", message); send.isEnabled = false; send.text = "Darek myśli…"
                   executor.execute {
                       try {
                           val history = JSONArray(prefs.getString("ai_history", "[]").orEmpty())
@@ -321,7 +321,7 @@ jobs:
                           val first = (history.length() - 12).coerceAtLeast(0)
                           for (i in first until history.length()) contents.put(history.getJSONObject(i))
                           val body = JSONObject()
-                              .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Jesteś JODA, osobisty asystent użytkownika. Odpowiadaj po polsku, naturalnie, konkretnie i życzliwie. Nie zmyślaj faktów ani wykonanych czynności."))))
+                              .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", "Jesteś Darek, osobisty asystent użytkownika. Odpowiadaj po polsku, naturalnie, konkretnie i życzliwie. Nie zmyślaj faktów ani wykonanych czynności."))))
                               .put("contents", contents).put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 900))
                           val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent").openConnection() as HttpURLConnection
                           conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 60000; conn.doOutput = true
@@ -335,9 +335,9 @@ jobs:
                           history.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", answer))))
                           while (history.length() > 20) history.remove(0)
                           prefs.edit().putString("ai_history", history.toString()).apply()
-                          runOnUiThread { addLine("JODA", answer); speak(answer); send.isEnabled = true; send.text = "Wyślij do AI" }
+                          runOnUiThread { addLine("Darek", answer); speak(answer); send.isEnabled = true; send.text = "Wyślij do AI" }
                       } catch (e: Exception) {
-                          runOnUiThread { addLine("JODA", "Nie udało się połączyć z AI: " + (e.message ?: "sprawdź internet i klucz")); send.isEnabled = true; send.text = "Wyślij do AI" }
+                          runOnUiThread { addLine("Darek", "Nie udało się połączyć z AI: " + (e.message ?: "sprawdź internet i klucz")); send.isEnabled = true; send.text = "Wyślij do AI" }
                       }
                   }
               }
@@ -348,7 +348,7 @@ jobs:
                   }
                   try {
                       startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))
-                      addLine("JODA", "Nasłuchuję hasła „Joda”. Pozostaw widoczne powiadomienie JODA aktywna.")
+                      addLine("Darek", "Nasłuchuję hasła „Darek”. Pozostaw widoczne powiadomienie Darek aktywna.")
                   } catch (_: Exception) { Toast.makeText(this, "Nie udało się uruchomić nasłuchiwania.", Toast.LENGTH_LONG).show() }
               }
 
@@ -372,7 +372,7 @@ jobs:
                   }
               }
 
-              private fun speak(text: String) { if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply") }
+              private fun speak(text: String) { if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "darek_reply") }
               override fun onInit(status: Int) {
                   if (status == TextToSpeech.SUCCESS) { val r = tts.setLanguage(Locale("pl", "PL")); ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED }
               }
@@ -382,7 +382,7 @@ jobs:
                   if (note.isEmpty()) { Toast.makeText(this, "Najpierw wpisz notatkę.", Toast.LENGTH_SHORT).show(); return }
                   val old = prefs.getString("notes", "").orEmpty()
                   prefs.edit().putString("notes", (old + "\n• " + note).trim()).apply()
-                  input.setText(""); addLine("JODA", "Notatka zapisana w pamięci telefonu."); speak("Zapisałem notatkę.")
+                  input.setText(""); addLine("Darek", "Notatka zapisana w pamięci telefonu."); speak("Zapisałem notatkę.")
               }
               private fun showMemory() { val notes = prefs.getString("notes", "").orEmpty(); addLine("PAMIĘĆ", if (notes.isBlank()) "Brak zapisanych notatek." else notes) }
               override fun onDestroy() {
@@ -410,6 +410,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: JODA-debug-apk
+          name: Darek-debug-apk
           path: source/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
