@@ -66,6 +66,19 @@ jobs:
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
           echo "Found Android project: $PROJECT_DIR"
 
+      - name: Align Java and Kotlin JVM targets
+        run: |
+          cat >> "$PROJECT_DIR/app/build.gradle.kts" <<'GRADLE'
+
+          // Keep Java and Kotlin bytecode targets consistent for Android builds.
+          android {
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+          }
+          GRADLE
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
