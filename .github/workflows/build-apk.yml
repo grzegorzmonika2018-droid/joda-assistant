@@ -390,6 +390,229 @@ jobs:
           }
           KOTLIN
 
+      - name: Add Gemini AI chat to JODA
+        run: |
+          cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/MainActivity.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.Manifest
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.os.Bundle
+          import android.speech.RecognizerIntent
+          import android.speech.SpeechRecognizer
+          import android.speech.tts.TextToSpeech
+          import android.view.Gravity
+          import android.widget.*
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.util.Locale
+          import java.util.concurrent.Executors
+
+          class MainActivity : Activity(), TextToSpeech.OnInitListener {
+              private lateinit var tts: TextToSpeech
+              private lateinit var transcript: TextView
+              private lateinit var input: EditText
+              private lateinit var send: Button
+              private var ttsReady = false
+              private val prefs by lazy { getSharedPreferences("joda_memory", MODE_PRIVATE) }
+              private val executor = Executors.newSingleThreadExecutor()
+              private val requestAudio = 44
+              private val requestSpeech = 45
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  tts = TextToSpeech(this, this)
+                  buildUi()
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
+                  addLine("JODA", "Cześć! Jestem Joda. Podłączono moduł rozmowy AI Gemini. Ustaw klucz API, aby zacząć.")
+              }
+
+              private fun buildUi() {
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(22, 24, 22, 18)
+                      setBackgroundColor(0xFF07111F.toInt())
+                  }
+                  val title = TextView(this).apply {
+                      text = "J O D A\nTwój prywatny asystent AI"
+                      textSize = 24f; gravity = Gravity.CENTER; setTextColor(0xFF7BD3FF.toInt())
+                  }
+                  transcript = TextView(this).apply {
+                      textSize = 16f; setTextColor(0xFFEAF5FF.toInt()); setPadding(12, 12, 12, 12)
+                  }
+                  val scroll = ScrollView(this).apply { addView(transcript) }
+                  input = EditText(this).apply {
+                      hint = "Napisz do Jody…"; setTextColor(-1); setHintTextColor(0xFF91A4B8.toInt())
+                  }
+                  send = Button(this).apply {
+                      text = "Wyślij do AI"
+                      setOnClickListener {
+                          val msg = input.text.toString().trim()
+                          if (msg.isNotEmpty()) { input.setText(""); askAi(msg) }
+                      }
+                  }
+                  val mic = Button(this).apply { text = "🎙 Mów do Jody"; setOnClickListener { listen() } }
+                  val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }
+                  val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Joda”"; setOnClickListener { startWake() } }
+                  val stop = Button(this).apply { text = "Wyłącz nasłuchiwanie"; setOnClickListener { stopService(Intent(this@MainActivity, WakeWordService::class.java)); addLine("JODA", "Nasłuchiwanie wyłączone.") } }
+                  val save = Button(this).apply { text = "Zapisz notatkę"; setOnClickListener { saveNote() } }
+                  val memory = Button(this).apply { text = "Pokaż pamięć"; setOnClickListener { showMemory() } }
+                  root.addView(title)
+                  root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                  root.addView(input); root.addView(send); root.addView(mic); root.addView(key)
+                  root.addView(wake); root.addView(stop); root.addView(save); root.addView(memory)
+                  root.addView(TextView(this).apply {
+                      text = "AI łączy się z internetem i wysyła treść rozmowy do Google. Nie wpisuj haseł ani danych bankowych."
+                      textSize = 11f; setTextColor(0xFF9CB0C5.toInt())
+                  })
+                  setContentView(root)
+              }
+
+              private fun keyDialog() {
+                  val field = EditText(this).apply {
+                      hint = "Wklej klucz API z Google AI Studio"
+                      setSingleLine(true); setText(prefs.getString("gemini_key", ""))
+                  }
+                  val info = TextView(this).apply {
+                      text = "Bezpłatny klucz utworzysz na aistudio.google.com/apikey. Klucz zapisze się tylko w danych tej aplikacji."
+                      textSize = 14f
+                  }
+                  val box = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL; setPadding(24, 8, 24, 0)
+                      addView(info); addView(field)
+                  }
+                  AlertDialog.Builder(this).setTitle("Połącz JODĘ z AI").setView(box)
+                      .setPositiveButton("Zapisz") { _, _ ->
+                          val k = field.text.toString().trim()
+                          if (k.isNotEmpty()) {
+                              prefs.edit().putString("gemini_key", k).apply()
+                              addLine("JODA", "Klucz zapisany. Zadaj mi pytanie.")
+                          } else {
+                              prefs.edit().remove("gemini_key").apply()
+                              addLine("JODA", "Klucz API usunięty.")
+                          }
+                      }.setNegativeButton("Anuluj", null).show()
+              }
+
+              private fun askAi(message: String) {
+                  val key = prefs.getString("gemini_key", "").orEmpty()
+                  if (key.isBlank()) { addLine("JODA", "Najpierw wybierz „Ustaw AI / klucz API”."); return }
+                  addLine("TY", message)
+                  send.isEnabled = false; send.text = "JODA myśli…"
+                  executor.execute {
+                      try {
+                          val history = JSONArray(prefs.getString("ai_history", "[]").orEmpty())
+                          history.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", message))))
+                          val contents = JSONArray()
+                          val first = (history.length() - 12).coerceAtLeast(0)
+                          for (i in first until history.length()) contents.put(history.getJSONObject(i))
+                          val body = JSONObject()
+                              .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text",
+                                  "Jesteś JODA, osobisty asystent użytkownika. Odpowiadaj po polsku, naturalnie, konkretnie i życzliwie. Zachowuj kontekst rozmowy. Nie zmyślaj faktów ani wykonanych czynności."))))
+                              .put("contents", contents)
+                              .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 900))
+                          val conn = URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent").openConnection() as HttpURLConnection
+                          conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 60000; conn.doOutput = true
+                          conn.setRequestProperty("Content-Type", "application/json")
+                          conn.setRequestProperty("x-goog-api-key", key)
+                          conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                          val code = conn.responseCode
+                          val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                          val raw = stream.bufferedReader().use { it.readText() }
+                          conn.disconnect()
+                          if (code !in 200..299) throw Exception("Błąd Google AI HTTP " + code + ": " + raw.take(300))
+                          val answer = JSONObject(raw).getJSONArray("candidates").getJSONObject(0)
+                              .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                          history.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", answer))))
+                          while (history.length() > 20) history.remove(0)
+                          prefs.edit().putString("ai_history", history.toString()).apply()
+                          runOnUiThread {
+                              addLine("JODA", answer); speak(answer)
+                              send.isEnabled = true; send.text = "Wyślij do AI"
+                          }
+                      } catch (e: Exception) {
+                          runOnUiThread {
+                              addLine("JODA", "Nie udało się połączyć z AI: " + (e.message ?: "sprawdź internet i klucz API"))
+                              send.isEnabled = true; send.text = "Wyślij do AI"
+                          }
+                      }
+                  }
+              }
+
+              private fun startWake() {
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio); return
+                  }
+                  try {
+                      startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))
+                      addLine("JODA", "Uruchamiam nasłuchiwanie hasła Joda.")
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Nie udało się uruchomić nasłuchiwania.", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun addLine(who: String, text: String) { transcript.append("\n" + who + ": " + text + "\n") }
+
+              private fun listen() {
+                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+                      Toast.makeText(this, "Rozpoznawanie mowy niedostępne.", Toast.LENGTH_LONG).show(); return
+                  }
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio); return
+                  }
+                  val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                      putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
+                  }
+                  try { startActivityForResult(i, requestSpeech) } catch (_: Exception) {
+                      Toast.makeText(this, "Nie udało się uruchomić mikrofonu.", Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              @Deprecated("Retained for compatibility")
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode == requestSpeech && resultCode == RESULT_OK) {
+                      val words = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+                      if (words.isNotBlank()) askAi(words)
+                  }
+              }
+
+              private fun speak(text: String) { if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply") }
+              override fun onInit(status: Int) {
+                  if (status == TextToSpeech.SUCCESS) {
+                      val r = tts.setLanguage(Locale("pl", "PL"))
+                      ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
+                  }
+              }
+
+              private fun saveNote() {
+                  val note = input.text.toString().trim()
+                  if (note.isEmpty()) { Toast.makeText(this, "Najpierw wpisz notatkę.", Toast.LENGTH_SHORT).show(); return }
+                  val old = prefs.getString("notes", "").orEmpty()
+                  prefs.edit().putString("notes", (old + "\n• " + note).trim()).apply()
+                  input.setText(""); addLine("JODA", "Notatka zapisana w pamięci telefonu."); speak("Zapisałem notatkę.")
+              }
+
+              private fun showMemory() {
+                  val notes = prefs.getString("notes", "").orEmpty()
+                  addLine("PAMIĘĆ", if (notes.isBlank()) "Brak zapisanych notatek." else notes)
+              }
+
+              override fun onDestroy() {
+                  if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
+                  executor.shutdownNow()
+                  super.onDestroy()
+              }
+          }
+          KOTLIN
+
       - name: Align Java and Kotlin JVM targets
         run: |
           cat >> "$PROJECT_DIR/app/build.gradle.kts" <<'GRADLE'
