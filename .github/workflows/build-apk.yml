@@ -95,11 +95,12 @@ jobs:
               "android.permission.POST_NOTIFICATIONS",
               "android.permission.INTERNET",
               "android.permission.WAKE_LOCK",
+              "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
           ]
           for permission in permissions:
               if permission not in s:
                   s = re.sub(r'(<application\b)', lambda match: f'    <uses-permission android:name="{permission}" />\n{match.group(1)}', s, count=1)
-          service = '<service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />'
+          service = '<service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="false" />'
           if 'android:name=".WakeWordService"' not in s:
               s = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + service, s, count=1)
           p.write_text(s)
@@ -453,7 +454,38 @@ jobs:
                       requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), requestNotifications)
                       return
                   }
+                  requestBatteryExemptionThenStart()
+              }
+
+              @Volatile private var waitingForBatterySettings = false
+
+              private fun requestBatteryExemptionThenStart() {
+                  val power = getSystemService(POWER_SERVICE) as android.os.PowerManager
+                  if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M &&
+                      !power.isIgnoringBatteryOptimizations(packageName) &&
+                      !prefs.getBoolean("battery_exemption_prompted", false)) {
+                      prefs.edit().putBoolean("battery_exemption_prompted", true).apply()
+                      try {
+                          waitingForBatterySettings = true
+                          val request = Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                              data = android.net.Uri.parse("package:$packageName")
+                          }
+                          startActivity(request)
+                          return
+                      } catch (e: Exception) {
+                          waitingForBatterySettings = false
+                          addLine("Darek", "Nie udało się otworzyć ustawień pracy w tle: " + (e.message ?: ""))
+                      }
+                  }
                   startWake()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  if (waitingForBatterySettings) {
+                      waitingForBatterySettings = false
+                      startWake()
+                  }
               }
 
               private fun startWake() {
