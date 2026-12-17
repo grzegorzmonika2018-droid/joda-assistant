@@ -221,7 +221,7 @@ jobs:
                       .replace(Regex("[^a-z ]"), " ")
                       .trim()
                   val words = normalized.split(Regex("\\s+")).filter { it.isNotBlank() }
-                  return words.any { it == "darek" || it == "darek" || it == "dare k" }
+                  return words.any { it == "darek" }
               }
 
               private fun wakeUp() {
@@ -325,6 +325,7 @@ jobs:
               private val executor = Executors.newSingleThreadExecutor()
               private val requestAudio = 44
               private val requestSpeech = 45
+              private val requestNotifications = 46
 
               override fun onCreate(savedInstanceState: Bundle?) {
                   super.onCreate(savedInstanceState)
@@ -334,9 +335,8 @@ jobs:
                   }
                   tts = TextToSpeech(this, this)
                   buildUi()
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
-                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
-                  addLine("Darek", "Cześć! Jestem Darek. Ustaw klucz API Gemini i włącz nasłuchiwanie, aby rozpocząć rozmowę głosem.")
+                  addLine("Darek", "Cześć! Jestem Darek. Przygotowuję nasłuchiwanie hasła.")
+                  ensureWakePermissionsAndStart()
                   if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()
               }
 
@@ -361,7 +361,7 @@ jobs:
                   send = Button(this).apply { text = "Wyślij do AI"; setOnClickListener { val msg = input.text.toString().trim(); if (msg.isNotEmpty()) { input.setText(""); askAi(msg) } } }
                   val mic = Button(this).apply { text = "🎙 Mów do Jody"; setOnClickListener { listen() } }
                   val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }
-                  val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Darek”"; setOnClickListener { startWake() } }
+                  val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Darek”"; setOnClickListener { ensureWakePermissionsAndStart() } }
                   val stop = Button(this).apply { text = "Wyłącz nasłuchiwanie"; setOnClickListener { stopService(Intent(this@MainActivity, WakeWordService::class.java)); addLine("Darek", "Nasłuchiwanie wyłączone.") } }
                   val save = Button(this).apply { text = "Zapisz notatkę"; setOnClickListener { saveNote() } }
                   val memory = Button(this).apply { text = "Pokaż pamięć"; setOnClickListener { showMemory() } }
@@ -423,14 +423,31 @@ jobs:
                   }
               }
 
+              private fun ensureWakePermissionsAndStart() {
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
+                      return
+                  }
+                  if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), requestNotifications)
+                      return
+                  }
+                  startWake()
+              }
+
               private fun startWake() {
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                       requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio); return
                   }
                   try {
                       startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))
-                      addLine("Darek", "Nasłuchuję hasła „Darek”. Pozostaw widoczne powiadomienie Darek aktywna.")
-                  } catch (_: Exception) { Toast.makeText(this, "Nie udało się uruchomić nasłuchiwania.", Toast.LENGTH_LONG).show() }
+                      addLine("Darek", "Uruchamiam nasłuchiwanie. Za chwilę powinno pojawić się powiadomienie „Darek aktywny”.")
+                      Toast.makeText(this, "Darek uruchamia nasłuchiwanie hasła.", Toast.LENGTH_LONG).show()
+                  } catch (e: Exception) {
+                      addLine("Darek", "Nie udało się uruchomić mikrofonu: " + (e.message ?: "sprawdź uprawnienia"))
+                      Toast.makeText(this, "Nie udało się uruchomić nasłuchiwania.", Toast.LENGTH_LONG).show()
+                  }
               }
 
               private fun addLine(who: String, text: String) { transcript.append("\n" + who + ": " + text + "\n") }
@@ -446,13 +463,19 @@ jobs:
 
               override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
                   super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-                  if (requestCode == requestAudio && grantResults.isNotEmpty() &&
-                      grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-                      // Po udzieleniu zgody uruchamiamy nasłuchiwanie bez konieczności
-                      // ponownego szukania przycisku przez użytkownika.
-                      startWake()
-                  } else if (requestCode == requestAudio) {
-                      addLine("Darek", "Do nasłuchiwania potrzebuję zgody na mikrofon.")
+                  if (requestCode == requestAudio) {
+                      if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                          ensureWakePermissionsAndStart()
+                      } else {
+                          addLine("Darek", "Do nasłuchiwania potrzebuję zgody na mikrofon.")
+                      }
+                  } else if (requestCode == requestNotifications) {
+                      if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                          startWake()
+                      } else {
+                          addLine("Darek", "Powiadomienia są zablokowane. Nasłuchiwanie spróbuję uruchomić, ale oznaczenie może być ukryte przez Androida.")
+                          startWake()
+                      }
                   }
               }
 
