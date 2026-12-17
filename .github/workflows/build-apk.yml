@@ -104,10 +104,7 @@ jobs:
           if 'android:name=".WakeWordService"' not in s:
               s = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + service, s, count=1)
           p.write_text(s)
-          # Optional GPU libraries for on-device LiteRT-LM; CPU fallback remains available.
-          if 'libOpenCL.so' not in s:
-              s = s.replace('<application', '<application\n        <uses-native-library android:name="libvndksupport.so" android:required="false" />\n        <uses-native-library android:name="libOpenCL.so" android:required="false" />', 1)
-              p.write_text(s)
+          # Keep the manifest valid; optional GPU libraries are not declared here.
           g = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
           gs = g.read_text()
           extra = []
