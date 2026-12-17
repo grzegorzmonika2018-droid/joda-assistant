@@ -94,9 +94,7 @@ jobs:
           g = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
           gs = g.read_text()
           if 'com.alphacephei:vosk-android' not in gs:
-              import re
-              gs, n = re.subn(r'dependencies\\s*\\{', 'dependencies {\\n    implementation("com.alphacephei:vosk-android:0.3.75")', gs, count=1)
-              if n != 1: raise SystemExit("Could not add Vosk dependency")
+              gs += '\n\ndependencies {\n    implementation("com.alphacephei:vosk-android:0.3.75")\n}\n'
               g.write_text(gs)
           PY
           cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/WakeWordService.kt" <<'KOTLIN'
