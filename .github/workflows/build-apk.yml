@@ -104,10 +104,19 @@ jobs:
           if 'android:name=".WakeWordService"' not in s:
               s = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + service, s, count=1)
           p.write_text(s)
+          # Optional GPU libraries for on-device LiteRT-LM; CPU fallback remains available.
+          if 'libOpenCL.so' not in s:
+              s = s.replace('<application', '<application\\n        <uses-native-library android:name="libvndksupport.so" android:required="false" />\\n        <uses-native-library android:name="libOpenCL.so" android:required="false" />', 1)
+              p.write_text(s)
           g = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
           gs = g.read_text()
+          extra = []
           if 'com.alphacephei:vosk-android' not in gs:
-              gs += '\n\ndependencies {\n    implementation("com.alphacephei:vosk-android:0.3.75")\n}\n'
+              extra.append('    implementation("com.alphacephei:vosk-android:0.3.75")')
+          if 'com.google.ai.edge.litertlm:litertlm-android' not in gs:
+              extra.append('    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")')
+          if extra:
+              gs += '\\n\\ndependencies {\\n' + '\\n'.join(extra) + '\\n}\\n'
               g.write_text(gs)
           PY
           cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/WakeWordService.kt" <<'KOTLIN'
@@ -295,29 +304,7 @@ jobs:
                   voiceExecutor.execute {
                       try {
                           val local = DarekCore(this).handleLocalCommand(message)
-                          if (local != null) { speakInBackground(local); return@execute }
-                          val prefs = getSharedPreferences("joda_memory", MODE_PRIVATE)
-                          val key = prefs.getString("gemini_key", "").orEmpty()
-                          if (key.isBlank()) { speakInBackground("Najpierw dodaj klucz API Gemini w aplikacji."); return@execute }
-                          val history = org.json.JSONArray(prefs.getString("ai_history", "[]").orEmpty())
-                          history.put(org.json.JSONObject().put("role", "user").put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", message))))
-                          val contents = org.json.JSONArray()
-                          for (i in (history.length() - 12).coerceAtLeast(0) until history.length()) contents.put(history.getJSONObject(i))
-                          val body = org.json.JSONObject()
-                              .put("systemInstruction", org.json.JSONObject().put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", DarekCore(this).promptWithMemory()))))
-                              .put("contents", contents).put("generationConfig", org.json.JSONObject().put("temperature", 0.7).put("maxOutputTokens", 500))
-                          val conn = java.net.URL("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent").openConnection() as java.net.HttpURLConnection
-                          conn.requestMethod = "POST"; conn.connectTimeout = 20000; conn.readTimeout = 60000; conn.doOutput = true
-                          conn.setRequestProperty("Content-Type", "application/json"); conn.setRequestProperty("x-goog-api-key", key)
-                          conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                          val code = conn.responseCode
-                          val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                          val raw = stream.bufferedReader().use { it.readText() }; conn.disconnect()
-                          if (code !in 200..299) throw Exception("Google AI HTTP " + code)
-                          val reply = org.json.JSONObject(raw).getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
-                          history.put(org.json.JSONObject().put("role", "model").put("parts", org.json.JSONArray().put(org.json.JSONObject().put("text", reply))))
-                          while (history.length() > 20) history.remove(0)
-                          prefs.edit().putString("ai_history", history.toString()).apply()
+                          val reply = local ?: DarekLocalAI.answer(this, message)
                           speakInBackground(reply)
                       } catch (e: Exception) { Log.e("DarekWake", "AI request failed", e); speakInBackground("Nie udało mi się uzyskać odpowiedzi z internetu. Sprawdź połączenie i klucz API.") }
                   }
@@ -664,6 +651,174 @@ jobs:
               }
           }
           KOTLIN
+
+      - name: Add private offline Darek AI model
+        run: |
+          cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/DarekLocalAI.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.content.Context
+          import com.google.ai.edge.litertlm.Backend
+          import com.google.ai.edge.litertlm.Contents
+          import com.google.ai.edge.litertlm.Conversation
+          import com.google.ai.edge.litertlm.ConversationConfig
+          import com.google.ai.edge.litertlm.Engine
+          import com.google.ai.edge.litertlm.EngineConfig
+          import java.io.File
+          import java.net.HttpURLConnection
+          import java.net.URL
+
+          object DarekLocalAI {
+              private const val MODEL_NAME = "Qwen3-0.6B.litertlm"
+              private const val MODEL_URL = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
+              private const val MIN_MODEL_BYTES = 500L * 1024L * 1024L
+              private val lock = Any()
+              private var engine: Engine? = null
+              private var conversation: Conversation? = null
+              private var loadedPath: String? = null
+
+              fun modelFile(context: Context): File = File(context.applicationContext.filesDir, MODEL_NAME)
+              fun isModelDownloaded(context: Context): Boolean = modelFile(context).let { it.exists() && it.length() >= MIN_MODEL_BYTES }
+
+              fun download(context: Context, onProgress: (Int) -> Unit = {}): Boolean {
+                  val target = modelFile(context)
+                  if (isModelDownloaded(context)) return true
+                  val temp = File(target.parentFile, "$MODEL_NAME.part")
+                  temp.delete()
+                  val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+                      connectTimeout = 30000
+                      readTimeout = 120000
+                      instanceFollowRedirects = true
+                      setRequestProperty("User-Agent", "Darek-Android/1.0")
+                  }
+                  try {
+                      connection.connect()
+                      if (connection.responseCode !in 200..299) throw IllegalStateException("Serwer modelu zwrócił HTTP " + connection.responseCode)
+                      val total = connection.contentLengthLong
+                      var copied = 0L
+                      connection.inputStream.use { input ->
+                          temp.outputStream().buffered().use { output ->
+                              val buffer = ByteArray(1024 * 1024)
+                              while (true) {
+                                  val count = input.read(buffer)
+                                  if (count < 0) break
+                                  output.write(buffer, 0, count)
+                                  copied += count
+                                  if (total > 0) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
+                              }
+                          }
+                      }
+                      if (copied < MIN_MODEL_BYTES || (total > 0 && copied != total)) throw IllegalStateException("Pobrany plik modelu jest niekompletny (" + copied + " bajtów).")
+                      if (target.exists()) target.delete()
+                      if (!temp.renameTo(target)) throw IllegalStateException("Nie udało się zapisać modelu w pamięci aplikacji.")
+                      onProgress(100)
+                      return true
+                  } catch (e: Exception) {
+                      temp.delete()
+                      throw e
+                  } finally {
+                      connection.disconnect()
+                  }
+              }
+
+              fun answer(context: Context, userMessage: String): String = synchronized(lock) {
+                  val file = modelFile(context)
+                  require(file.exists() && file.length() >= MIN_MODEL_BYTES) { "Najpierw pobierz mój lokalny model AI przyciskiem „Pobierz AI offline”." }
+                  if (conversation == null || loadedPath != file.absolutePath) {
+                      closeLocked()
+                      val gpuEngine = Engine(EngineConfig(modelPath = file.absolutePath, backend = Backend.GPU(), cacheDir = context.applicationContext.cacheDir.absolutePath))
+                      try {
+                          gpuEngine.initialize()
+                          engine = gpuEngine
+                      } catch (gpuError: Exception) {
+                          val cpuEngine = Engine(EngineConfig(modelPath = file.absolutePath, backend = Backend.CPU(), cacheDir = context.applicationContext.cacheDir.absolutePath))
+                          cpuEngine.initialize()
+                          engine = cpuEngine
+                      }
+                      conversation = checkNotNull(engine).createConversation(
+                          ConversationConfig(systemInstruction = Contents.of(DarekCore(context).promptWithMemory()))
+                      )
+                      loadedPath = file.absolutePath
+                  }
+                  checkNotNull(conversation).sendMessage(userMessage)
+              }
+
+              private fun closeLocked() {
+                  conversation?.let { try { it.close() } catch (_: Exception) {} }
+                  conversation = null
+                  engine?.let { try { it.close() } catch (_: Exception) {} }
+                  engine = null
+                  loadedPath = null
+              }
+          }
+          KOTLIN
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          old = 'val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }'
+          new = 'val model = Button(this).apply { text = if (DarekLocalAI.isModelDownloaded(this@MainActivity)) "Lokalne AI Darka: gotowe" else "Pobierz własne AI offline (ok. 586 MB)"; setOnClickListener { downloadLocalModel() } }'
+          if old not in s: raise SystemExit("Nie znaleziono przycisku Gemini w MainActivity")
+          s = s.replace(old, new, 1)
+          s = s.replace('root.addView(input); root.addView(send); root.addView(mic); root.addView(key); root.addView(wake);', 'root.addView(input); root.addView(send); root.addView(mic); root.addView(model); root.addView(wake);', 1)
+          marker = '              private fun askAi(message: String) {'
+          method = '''              private fun downloadLocalModel() {
+                  addLine("Darek", "Pobieram lokalny model AI. To jednorazowe pobieranie około 586 MB. Po pobraniu będę odpowiadał bez internetu.")
+                  executor.execute {
+                      try {
+                          DarekLocalAI.download(this) { percent ->
+                              runOnUiThread { send.text = "Pobieram model: " + percent + "%" }
+                          }
+                          runOnUiThread {
+                              send.text = "Wyślij do AI"
+                              addLine("Darek", "Mój lokalny model AI jest już zapisany w telefonie. Od teraz rozmowy AI nie wymagają Gemini ani internetu.")
+                              speak("Mój lokalny mózg jest gotowy.")
+                          }
+                      } catch (e: Exception) {
+                          runOnUiThread {
+                              send.text = "Wyślij do AI"
+                              addLine("Darek", "Nie udało się pobrać modelu: " + (e.message ?: "sprawdź internet i wolne miejsce"))
+                          }
+                      }
+                  }
+              }
+
+'''
+          if marker not in s: raise SystemExit("Nie znaleziono askAi w MainActivity")
+          s = s.replace(marker, method + marker, 1)
+          start = s.index(marker)
+          end = s.index('              private fun ensureWakePermissionsAndStart()', start)
+          replacement = '''              private fun askAi(message: String) {
+                  addLine("TY", message)
+                  send.isEnabled = false
+                  send.text = "Darek myśli lokalnie…"
+                  executor.execute {
+                      try {
+                          val answer = DarekLocalAI.answer(this, message)
+                          runOnUiThread {
+                              addLine("Darek", answer)
+                              speak(answer)
+                              send.isEnabled = true
+                              send.text = "Wyślij do AI"
+                          }
+                      } catch (e: Exception) {
+                          runOnUiThread {
+                              val messageText = e.message ?: "Nie udało się uruchomić lokalnego modelu."
+                              addLine("Darek", messageText)
+                              speak(messageText)
+                              send.isEnabled = true
+                              send.text = "Wyślij do AI"
+                          }
+                      }
+                  }
+              }
+
+'''
+          s = s[:start] + replacement + s[end:]
+          p.write_text(s)
+          PY
 
       - name: Add Darek AI core and local memory
         run: |
