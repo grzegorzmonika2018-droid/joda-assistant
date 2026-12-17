@@ -159,7 +159,8 @@ jobs:
                       var recognizer: Recognizer? = null
                       try {
                           val activeModel = model ?: throw IllegalStateException("Model mowy nie jest gotowy")
-                          recognizer = Recognizer(activeModel, 16000.0f, "[\\"darek\\"]")
+                          recognizer = Recognizer(activeModel, 16000.0f, """["darek"]""")
+                          val activeRecognizer = recognizer ?: throw IllegalStateException("Recognizer nie został utworzony")
                           val minBuffer = AudioRecord.getMinBufferSize(
                               16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                           val bufferSize = maxOf(minBuffer, 8192)
@@ -181,11 +182,11 @@ jobs:
                           while (running && !Thread.currentThread().isInterrupted) {
                               val count = recorder.read(buffer, 0, buffer.size)
                               if (count > 0) {
-                                  if (recognizer.acceptWaveForm(buffer, count)) {
-                                      val text = JSONObject(recognizer.result).optString("text", "")
+                                  if (activeRecognizer.acceptWaveForm(buffer, count)) {
+                                      val text = JSONObject(activeRecognizer.result).optString("text", "")
                                       if (containsWake(text)) wakeUp()
                                   } else {
-                                      val partial = JSONObject(recognizer.partialResult).optString("partial", "")
+                                      val partial = JSONObject(activeRecognizer.partialResult).optString("partial", "")
                                       if (containsWake(partial)) wakeUp()
                                   }
                               } else if (count < 0) {
