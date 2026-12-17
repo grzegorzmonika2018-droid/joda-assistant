@@ -94,7 +94,7 @@ jobs:
           ]
           for permission in permissions:
               if permission not in s:
-                  s = re.sub(r'(<application\b)', f'    <uses-permission android:name="{permission}" />\n\1', s, count=1)
+                  s = re.sub(r'(<application\b)', lambda match: f'    <uses-permission android:name="{permission}" />\n{match.group(1)}', s, count=1)
           service = '<service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" />'
           if 'android:name=".WakeWordService"' not in s:
               s = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + service, s, count=1)
