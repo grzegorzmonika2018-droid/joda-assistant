@@ -490,3 +490,5 @@ jobs:
           name: Darek-debug-apk
           path: source/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# Rebuild with the continuous offline Vosk microphone listener.
