@@ -109,7 +109,17 @@ jobs:
                   startForeground(NOTIFICATION_ID, notification("Nasłuchuję hasła „Darek”"))
                   tts = TextToSpeech(applicationContext) { status ->
                       if (status == TextToSpeech.SUCCESS) {
-                          ttsReady = (tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
+                          val engine = tts
+                          if (engine != null) {
+                              val polish = engine.voices?.filter { it.locale.language == "pl" }.orEmpty()
+                              val male = polish.firstOrNull { v ->
+                                  val n = v.name.lowercase(Locale.ROOT)
+                                  n.contains("male") || n.contains("masculine") || n.contains("man") || n.contains("meski") || n.contains("męski")
+                              }
+                              if (male != null) engine.voice = male
+                              val result = engine.setLanguage(Locale("pl", "PL"))
+                              ttsReady = result != TextToSpeech.LANG_MISSING_DATA && result != TextToSpeech.LANG_NOT_SUPPORTED
+                          }
                       }
                   }
               }
@@ -391,7 +401,16 @@ jobs:
 
               private fun speak(text: String) { if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "darek_reply") }
               override fun onInit(status: Int) {
-                  if (status == TextToSpeech.SUCCESS) { val r = tts.setLanguage(Locale("pl", "PL")); ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED }
+                  if (status == TextToSpeech.SUCCESS) {
+                      val polish = tts.voices?.filter { it.locale.language == "pl" }.orEmpty()
+                      val male = polish.firstOrNull { v ->
+                          val n = v.name.lowercase(Locale.ROOT)
+                          n.contains("male") || n.contains("masculine") || n.contains("man") || n.contains("meski") || n.contains("męski")
+                      }
+                      if (male != null) tts.voice = male
+                      val r = tts.setLanguage(Locale("pl", "PL"))
+                      ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
+                  }
               }
 
               private fun saveNote() {
