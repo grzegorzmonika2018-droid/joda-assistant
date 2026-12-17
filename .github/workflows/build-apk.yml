@@ -965,6 +965,84 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Add safe offline phone commands
+        run: |
+          cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/DarekPhoneActions.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.content.Context
+          import android.content.Intent
+          import android.net.Uri
+          import android.provider.AlarmClock
+          import android.provider.Settings
+          import java.util.Locale
+
+          object DarekPhoneActions {
+              private fun norm(s: String) = s.lowercase(Locale("pl","PL"))
+                  .replace('ą','a').replace('ć','c').replace('ę','e').replace('ł','l')
+                  .replace('ń','n').replace('ó','o').replace('ś','s').replace('ź','z').replace('ż','z')
+                  .replace(Regex("\\s+")," ").trim()
+
+              fun handle(ctx: Context, raw: String): String? {
+                  val q=norm(raw)
+                  return try {
+                      when {
+                          q=="otworz ustawienia" || q=="pokaz ustawienia telefonu" ->
+                              launch(ctx,Intent(Settings.ACTION_SETTINGS),"Otwieram ustawienia telefonu.")
+                          q=="otworz wifi" || q.contains("ustawienia wifi") ->
+                              launch(ctx,Intent(Settings.ACTION_WIFI_SETTINGS),"Otwieram ustawienia Wi-Fi.")
+                          q=="otworz bluetooth" || q.contains("ustawienia bluetooth") ->
+                              launch(ctx,Intent(Settings.ACTION_BLUETOOTH_SETTINGS),"Otwieram ustawienia Bluetooth.")
+                          q=="otworz youtube" -> app(ctx,"com.google.android.youtube","YouTube")
+                          q=="otworz chrome" -> app(ctx,"com.android.chrome","Chrome")
+                          q=="otworz aparat" -> launch(ctx,Intent("android.media.action.IMAGE_CAPTURE"),"Otwieram aparat.")
+                          q.startsWith("zadzwon ") -> {
+                              val n=Regex("""\+?\d[\d\s().-]{5,}\d""").find(raw)?.value?.replace(Regex("[^\\d+]"),"")
+                              if(n.isNullOrBlank()) "Podaj numer telefonu." else launch(ctx,Intent(Intent.ACTION_DIAL,Uri.parse("tel:$n")),"Otwieram dialer. Połączenie zatwierdź na ekranie.")
+                          }
+                          q.startsWith("ustaw alarm") -> {
+                              val m=Regex("""(\d{1,2})[:.](\d{2})""").find(raw)
+                              if(m==null) "Podaj godzinę, na przykład 6:30." else {
+                                  val h=m.groupValues[1].toInt(); val min=m.groupValues[2].toInt()
+                                  if(h !in 0..23 || min !in 0..59) "Podaj prawidłową godzinę."
+                                  else launch(ctx,Intent(AlarmClock.ACTION_SET_ALARM)
+                                      .putExtra(AlarmClock.EXTRA_HOUR,h).putExtra(AlarmClock.EXTRA_MINUTES,min)
+                                      .putExtra(AlarmClock.EXTRA_MESSAGE,"Alarm Darka"),"Otwieram ustawianie alarmu.")
+                              }
+                          }
+                          q.startsWith("otworz mape") || q.startsWith("nawiguj do ") -> {
+                              val place=raw.substringAfter("do ","").trim()
+                              launch(ctx,Intent(Intent.ACTION_VIEW,Uri.parse("geo:0,0?q="+Uri.encode(place))),"Otwieram mapy.")
+                          }
+                          else -> null
+                      }
+                  } catch(e: Exception) { "Nie udało się wykonać polecenia. Odblokuj telefon i spróbuj ponownie." }
+              }
+
+              private fun app(ctx:Context,pkg:String,label:String):String {
+                  val i=ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return "Nie znalazłem aplikacji $label."
+                  i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(i); return "Otwieram $label."
+              }
+              private fun launch(ctx:Context,i:Intent,msg:String):String {
+                  i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); ctx.startActivity(i); return msg
+              }
+          }
+          KOTLIN
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root=Path(os.environ["PROJECT_DIR"])
+          p=root/"app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s=p.read_text()
+          old='''                          val local = DarekCore(this).handleLocalCommand(message)
+                          val reply = local ?: DarekLocalAI.answer(this, message)'''
+          new='''                          val phone = DarekPhoneActions.handle(this, message)
+                          val local = phone ?: DarekCore(this).handleLocalCommand(message)
+                          val reply = local ?: DarekLocalAI.answer(this, message)'''
+          if old not in s: raise SystemExit("Nie znaleziono miejsca podłączenia komend telefonu w WakeWordService")
+          p.write_text(s.replace(old,new,1))
+          PY
+
       - name: Align Java and Kotlin JVM targets
         run: |
           cat >> "$PROJECT_DIR/app/build.gradle.kts" <<'GRADLE'
