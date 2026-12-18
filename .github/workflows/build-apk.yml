@@ -1769,7 +1769,8 @@ jobs:
                               val number = Regex("""\\+?\\d[\d ()-]{5,}""").find(rest)?.value?.replace(Regex("[^\\d+]"), "")
                               if (number.isNullOrBlank()) "Podaj numer telefonu."
                               else {
-                                  val body = rest.removePrefix(Regex("""^\\\\+?\\\\d[\\\\d ()-]{5,}""").find(rest)?.value ?: "").trim()
+                                  val matchedNumber = Regex("""\+?\d[\d ()-]{5,}""").find(rest)
+                                  val body = if (matchedNumber == null) "" else rest.substring(matchedNumber.range.last + 1).trim()
                                   if (body.isBlank()) "Dopowiedz treść wiadomości SMS."
                                   else launch(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number))
                                       .putExtra("sms_body", body),
