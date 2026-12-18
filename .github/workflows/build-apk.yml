@@ -420,7 +420,7 @@ jobs:
                   getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(message))
               }
 
-              override fun onDestroy() {
+    override fun onDestroy() {
                   running = false
                   triggered.set(true)
                   try { audioRecord?.stop() } catch (_: Exception) {}
@@ -707,7 +707,7 @@ jobs:
                   prefs.edit().putString("notes", (old + "\n• " + note).trim()).apply()
                   input.setText(""); addLine("Darek", "Notatka zapisana w pamięci telefonu."); speak("Zapisałem notatkę.")
               }
-              private fun showMemory() { val notes = prefs.getString("notes", "").orEmpty(); addLine("PAMIĘĆ", if (notes.isBlank()) "Brak zapisanych notatek." else notes) }
+    private fun showMemory() { val notes = prefs.getString("notes", "").orEmpty(); addLine("PAMIĘĆ", if (notes.isBlank()) "Brak zapisanych notatek." else notes) }
               override fun onDestroy() {
                   if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
                   executor.shutdownNow(); super.onDestroy()
@@ -1004,23 +1004,23 @@ jobs:
 
           # Remove the obsolete Gemini key dialog and all unused cloud API imports.
           s = p.read_text()
-          if "              private fun keyDialog() {" in s:
+          if "    private fun keyDialog() {" in s:
               start = s.index("              private fun keyDialog() {")
-              end = s.index("              private fun askAi(message: String) {", start)
+              end = s.index("    private fun askAi(message: String) {", start)
               s = s[:start] + s[end:]
           for line in [
-              "          import android.app.AlertDialog\n",
-              "          import org.json.JSONArray\n",
-              "          import org.json.JSONObject\n",
-              "          import java.net.HttpURLConnection\n",
-              "          import java.net.URL\n",
+              "import android.app.AlertDialog\n",
+              "import org.json.JSONArray\n",
+              "import org.json.JSONObject\n",
+              "import java.net.HttpURLConnection\n",
+              "import java.net.URL\n",
           ]:
               s = s.replace(line, "")
 
           # Route all typed and saved notes through the same persistent DarekCore memory.
-          start = s.index("              private fun saveNote() {")
-          end = s.index("              override fun onDestroy()", start)
-          memory_methods = """              private fun saveNote() {
+          start = s.index("    private fun saveNote() {")
+          end = s.index("    override fun onDestroy()", start)
+          memory_methods = """    private fun saveNote() {
                   val note = input.text.toString().trim()
                   if (note.isEmpty()) { Toast.makeText(this, "Najpierw wpisz notatkę.", Toast.LENGTH_SHORT).show(); return }
                   val result = DarekCore(this).handleLocalCommand("zapamiętaj " + note)
