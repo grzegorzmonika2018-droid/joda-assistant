@@ -1352,7 +1352,7 @@ jobs:
               answer_indent + "    answerInBackground(spoken)",
               answer_indent + "}"
           ]
-          s = "\\n".join(lines) + "\\n"
+          s = "\n".join(lines) + "\n"
           s = s.replace(
               'Log.e("DarekWake", "Offline command recognition failed", e)',
               'Log.e("DarekWake", "Offline command recognition failed", e)\n                          notifyUi("Błąd rozpoznawania: " + (e.message ?: "nieznany błąd"))',
