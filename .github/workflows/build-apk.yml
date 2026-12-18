@@ -73,11 +73,11 @@ jobs:
           block = """pluginManagement {
               buildscript {
                   repositories { google(); mavenCentral() }
-                  dependencies { classpath("com.android.tools:r8:9.10.1") }
+                  dependencies { classpath("com.android.tools:r8:9.0.32") }
               }
           }
           """
-          if "com.android.tools:r8:9.10.1" not in s:
+          if "com.android.tools:r8:9.0.32" not in s:
               if s.lstrip().startswith("pluginManagement {"):
                   s = s.replace("pluginManagement {", block.rstrip()[:-1] + "\n", 1)
               else:
