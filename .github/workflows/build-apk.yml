@@ -1792,10 +1792,14 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
-          start = s.find("              private fun buildUi() {")
-          end = s.find("\n              private fun keyDialog()", start)
-          if start < 0 or end < 0:
+          match = re.search(r'(?m)^\s*private fun buildUi\(\) \{', s)
+          if not match:
               raise SystemExit("Nie znaleziono funkcji buildUi")
+          start = match.start()
+          next_method = re.search(r'(?m)^\s*private fun ', s[match.end():])
+          if not next_method:
+              raise SystemExit("Nie znaleziono końca funkcji buildUi")
+          end = match.end() + next_method.start()
           replacement = r'''              private fun buildUi() {
                   val bg = 0xFF080D18.toInt()
                   val panel = 0xFF111B2B.toInt()
@@ -1927,7 +1931,7 @@ jobs:
                   }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
                   root.addView(row1)
                   val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                  row2.addView(actionButton("⚙  Ustawienia AI", false) { keyDialog() },
+                  row2.addView(actionButton("⚙  Model lokalny", false) { AlertDialog.Builder(this).setTitle("JODA offline").setMessage("Rozmowa i pamięć lokalna działają na tym urządzeniu.").setPositiveButton("OK", null).show() },
                       LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
                   row2.addView(actionButton("▤  Pamięć", false) { showMemory() },
                       LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
