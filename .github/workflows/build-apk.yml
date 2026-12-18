@@ -1339,7 +1339,7 @@ jobs:
                           else answerInBackground(spoken)"""
           new = """val spoken = command.toString().trim().ifBlank { lastPartial.trim() }
                           if (spoken.isBlank()) {
-                              notifyUi("Nie udało się rozpoznać słów. Sprawdź, czy mikrofon odbiera głos, i spróbuj ponownie.")
+                              notifyUi("Nie udało się rozpoznać słów. Sprawdź mikrofon i spróbuj ponownie.")
                               speakInBackground("Nie usłyszałem polecenia. Spróbuj ponownie.")
                           } else {
                               notifyUi("Rozpoznano: " + spoken)
