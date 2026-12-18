@@ -1327,7 +1327,7 @@ jobs:
           PY
 
 
-      - name: Restore JODA Android SpeechRecognizer voice service
+      - name: Install stable continuous offline Vosk listener
         run: |
           cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/WakeWordService.kt" <<'KOTLIN'
           package pl.joda.assistant
@@ -1335,112 +1335,195 @@ jobs:
           import android.app.*
           import android.content.Intent
           import android.content.pm.ServiceInfo
+          import android.media.AudioFormat
+          import android.media.AudioRecord
+          import android.media.MediaRecorder
           import android.os.*
-          import android.speech.*
           import android.speech.tts.TextToSpeech
           import android.util.Log
+          import org.json.JSONObject
+          import org.vosk.Model
+          import org.vosk.Recognizer
+          import org.vosk.android.StorageService
           import java.util.Locale
           import java.util.concurrent.Executors
+          import java.util.concurrent.atomic.AtomicBoolean
 
           class WakeWordService : Service() {
               private val handler = Handler(Looper.getMainLooper())
-              private var recognizer: SpeechRecognizer? = null
-              private var tts: TextToSpeech? = null
-              private var ttsReady = false
-              private var active = false
-              private var commandMode = false
-              private var restarting = false
               private val executor = Executors.newSingleThreadExecutor()
-              private var lastWake = 0L
+              private val running = AtomicBoolean(false)
+              @Volatile private var model: Model? = null
+              private var audioThread: Thread? = null
+              private var recorder: AudioRecord? = null
+              private var tts: TextToSpeech? = null
+              @Volatile private var ttsReady = false
+              @Volatile private var commandRequested = false
+              @Volatile private var lastError = ""
 
               override fun onCreate() {
                   super.onCreate()
                   createChannel()
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                      startForeground(NOTIFICATION_ID, notification("Uruchamiam nasłuch Jody"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-                  } else startForeground(NOTIFICATION_ID, notification("Uruchamiam nasłuch Jody"))
+                  val n = notification("Ładowanie polskiego modelu offline")
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+                      startForeground(NOTIFICATION_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                  else startForeground(NOTIFICATION_ID, n)
                   tts = TextToSpeech(applicationContext) { status ->
                       if (status == TextToSpeech.SUCCESS) {
-                          ttsReady = (tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
+                          val result = tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED
+                          ttsReady = result >= TextToSpeech.LANG_AVAILABLE
                       }
                   }
+                  StorageService.unpack(this, "model", "joda-vosk-model",
+                      { loaded ->
+                          model = loaded
+                          updateNotification("JODA gotowa — lokalny nasłuch hasła „Joda”")
+                          if (running.get()) startAudioLoop()
+                      },
+                      { error ->
+                          Log.e(TAG, "Nie udało się załadować modelu Vosk", error)
+                          updateNotification("Błąd lokalnego modelu mowy: " + (error.message ?: "nieznany"))
+                      })
               }
 
               override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
                   when (intent?.action) {
                       ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
-                      ACTION_LISTEN_ONCE -> { active = true; commandMode = true; startRecognition(); return START_STICKY }
+                      ACTION_LISTEN_ONCE -> {
+                          commandRequested = true
+                          if (model == null) updateNotification("JODA ładuje polski model mowy")
+                          else if (!running.get()) { running.set(true); startAudioLoop() }
+                          return START_STICKY
+                      }
                   }
-                  if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-                      updateNotification("Rozpoznawanie mowy Androida jest niedostępne")
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-                  if (!active) { active = true; commandMode = false; startRecognition() }
+                  if (running.compareAndSet(false, true) && model != null) startAudioLoop()
                   return START_STICKY
               }
 
-              private fun startRecognition() {
-                  if (!active || restarting) return
+              private fun startAudioLoop() {
+                  if (!running.get() || model == null || audioThread?.isAlive == true) return
+                  audioThread = Thread({ audioLoop() }, "JODA-Vosk-Continuous").also { it.start() }
+              }
+
+              private fun audioLoop() {
+                  var wake: Recognizer? = null
+                  var command: Recognizer? = null
                   try {
-                      recognizer?.cancel()
-                      recognizer?.destroy()
-                      recognizer = SpeechRecognizer.createSpeechRecognizer(this)
-                      recognizer?.setRecognitionListener(object : RecognitionListener {
-                          override fun onReadyForSpeech(params: Bundle?) { updateNotification(if (commandMode) "Joda słucha polecenia" else "Joda aktywna — nasłuchuję hasła") }
-                          override fun onBeginningOfSpeech() {}
-                          override fun onRmsChanged(rmsdB: Float) {}
-                          override fun onBufferReceived(buffer: ByteArray?) {}
-                          override fun onEndOfSpeech() {}
-                          override fun onError(error: Int) { scheduleRestart(if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) 350 else 1200) }
-                          override fun onResults(results: Bundle?) {
-                              val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                              processRecognized(heard)
+                      val activeModel = model ?: return
+                      wake = Recognizer(activeModel, 16000.0f, "[\\"joda\\", \\"joda\\", \\"[unk]\\"]")
+                      val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                      if (min <= 0) throw IllegalStateException("Nieprawidłowy rozmiar bufora AudioRecord: $min")
+                      val localRecorder = AudioRecord(MediaRecorder.AudioSource.MIC, 16000,
+                          AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 8192))
+                      if (localRecorder.state != AudioRecord.STATE_INITIALIZED)
+                          throw IllegalStateException("Android nie zainicjalizował mikrofonu")
+                      recorder = localRecorder
+                      localRecorder.startRecording()
+                      updateNotification("JODA aktywna — nasłuchuję „Joda” offline")
+                      val buffer = ShortArray(2048)
+                      var commandMode = commandRequested
+                      var commandStarted = 0L
+                      var lastVoice = 0L
+                      var commandText = StringBuilder()
+                      var lastPartial = ""
+                      var lastWakeAt = 0L
+                      while (running.get() && !Thread.currentThread().isInterrupted) {
+                          val count = localRecorder.read(buffer, 0, buffer.size)
+                          if (count < 0) throw IllegalStateException("Błąd odczytu mikrofonu: $count")
+                          if (count == 0) continue
+                          val now = SystemClock.elapsedRealtime()
+                          if (!commandMode) {
+                              if (wake!!.acceptWaveForm(buffer, count)) {
+                                  val phrase = JSONObject(wake.result).optString("text", "")
+                                  if (isWake(phrase) && now - lastWakeAt > 2500) {
+                                      lastWakeAt = now
+                                      commandMode = true
+                                      commandRequested = false
+                                      commandStarted = now
+                                      lastVoice = now
+                                      commandText = StringBuilder()
+                                      lastPartial = ""
+                                      command?.close()
+                                      command = Recognizer(activeModel, 16000.0f)
+                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")
+                                  }
+                              } else {
+                                  val partial = JSONObject(wake.partialResult).optString("partial", "")
+                                  if (isWake(partial) && now - lastWakeAt > 2500) {
+                                      lastWakeAt = now
+                                      commandMode = true
+                                      commandRequested = false
+                                      commandStarted = now
+                                      lastVoice = now
+                                      commandText = StringBuilder()
+                                      lastPartial = ""
+                                      command?.close()
+                                      command = Recognizer(activeModel, 16000.0f)
+                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")
+                                  }
+                              }
+                          } else {
+                              var energy = 0.0
+                              for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()
+                              val rms = kotlin.math.sqrt(energy / count)
+                              if (rms > 180.0) lastVoice = now
+                              if (command!!.acceptWaveForm(buffer, count)) {
+                                  val phrase = JSONObject(command.result).optString("text", "").trim()
+                                  if (phrase.isNotBlank()) {
+                                      if (commandText.isNotEmpty()) commandText.append(" ")
+                                      commandText.append(phrase)
+                                      lastVoice = now
+                                  }
+                              } else {
+                                  val partial = JSONObject(command.partialResult).optString("partial", "").trim()
+                                  if (partial.isNotBlank()) { lastPartial = partial; if (rms > 100.0) lastVoice = now }
+                              }
+                              val hasSpeech = commandText.isNotEmpty() || lastPartial.isNotBlank() || now - commandStarted > 1200 && rms > 180.0
+                              if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {
+                                  val tail = JSONObject(command.finalResult).optString("text", "").trim()
+                                  if (tail.isNotBlank()) {
+                                      if (commandText.isNotEmpty()) commandText.append(" ")
+                                      commandText.append(tail)
+                                  }
+                                  val spoken = commandText.toString().trim().ifBlank { lastPartial }
+                                  command?.close()
+                                  command = null
+                                  commandMode = false
+                                  wake?.close()
+                                  wake = Recognizer(activeModel, 16000.0f, "[\\"joda\\", \\"[unk]\\"]")
+                                  if (spoken.isBlank()) {
+                                      updateNotification("Nie rozpoznano polecenia — wracam do nasłuchu")
+                                      speak("Nie usłyszałem polecenia. Powiedz jeszcze raz Joda.")
+                                  } else {
+                                      updateNotification("JODA przetwarza polecenie")
+                                      answer(spoken)
+                                  }
+                              }
                           }
-                          override fun onPartialResults(results: Bundle?) {
-                              val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                              if (!commandMode && heard.contains("joda", ignoreCase = true)) wakeUp()
-                          }
-                          override fun onEvent(eventType: Int, params: Bundle?) {}
-                      })
-                      val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                          putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                          putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
-                          putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                          putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
-                          putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                       }
-                      recognizer?.startListening(request)
                   } catch (e: Exception) {
-                      Log.e("JodaVoice", "Nie udało się uruchomić rozpoznawania", e)
-                      updateNotification("Problem z uruchomieniem rozpoznawania mowy")
-                      scheduleRestart(1800)
+                      Log.e(TAG, "Błąd ciągłego nasłuchu Vosk", e)
+                      lastError = e.message ?: e.javaClass.simpleName
+                      updateNotification("Błąd mikrofonu: " + lastError.take(90))
+                  } finally {
+                      try { recorder?.stop() } catch (_: Exception) {}
+                      try { recorder?.release() } catch (_: Exception) {}
+                      recorder = null
+                      try { wake?.close() } catch (_: Exception) {}
+                      try { command?.close() } catch (_: Exception) {}
+                      audioThread = null
                   }
               }
 
-              private fun processRecognized(text: String) {
-                  if (!active) return
-                  if (commandMode) {
-                      commandMode = false
-                      if (text.isBlank()) speak("Nie usłyszałem polecenia. Powiedz jeszcze raz Joda.")
-                      else answer(text)
-                      scheduleRestart(1800)
-                  } else if (text.contains("joda", ignoreCase = true)) wakeUp()
-                  else scheduleRestart(350)
-              }
-
-              private fun wakeUp() {
-                  val now = SystemClock.elapsedRealtime()
-                  if (now - lastWake < 6500 || commandMode) return
-                  lastWake = now
-                  commandMode = true
-                  updateNotification("Joda usłyszała hasło — słucham polecenia")
-                  speak("Słucham.")
-                  scheduleRestart(650)
+              private fun isWake(value: String): Boolean {
+                  val normalized = value.lowercase(Locale("pl", "PL"))
+                      .replace('ą','a').replace('ć','c').replace('ę','e').replace('ł','l')
+                      .replace('ń','n').replace('ó','o').replace('ś','s').replace('ź','z').replace('ż','z')
+                      .replace(Regex("[^a-z ]"), " ").trim()
+                  return normalized.split(Regex("\\s+")).any { it == "joda" }
               }
 
               private fun answer(message: String) {
-                  updateNotification("Joda przetwarza polecenie")
                   executor.execute {
                       try {
                           val phone = DarekPhoneActions.handle(this, message)
@@ -1448,38 +1531,22 @@ jobs:
                           val reply = local ?: DarekLocalAI.answer(this, message)
                           handler.post { speak(reply) }
                       } catch (e: Exception) {
-                          Log.e("JodaVoice", "Błąd lokalnego asystenta", e)
-                          handler.post { speak("Wystąpił błąd podczas wykonywania polecenia.") }
+                          Log.e(TAG, "Błąd lokalnego AI", e)
+                          handler.post { speak("Wystąpił błąd lokalnego asystenta: " + (e.message ?: "nieznany błąd").take(100)) }
                       }
                   }
               }
 
               private fun speak(text: String) {
-                  if (!ttsReady) {
-                      tts = tts ?: TextToSpeech(applicationContext) { status ->
-                          if (status == TextToSpeech.SUCCESS) {
-                              ttsReady = true
-                              tts?.setLanguage(Locale("pl", "PL"))
-                              tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
-                          }
-                      }
-                  } else tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
-              }
-
-              private fun scheduleRestart(delay: Long) {
-                  if (!active || restarting) return
-                  restarting = true
-                  handler.postDelayed({
-                      restarting = false
-                      if (active) startRecognition()
-                  }, delay)
+                  handler.post {
+                      if (ttsReady) tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
+                      else updateNotification("Odpowiedź: " + text.take(100))
+                  }
               }
 
               private fun createChannel() {
-                  if (Build.VERSION.SDK_INT >= 26) {
-                      getSystemService(NotificationManager::class.java).createNotificationChannel(
-                          NotificationChannel(CHANNEL_ID, "JODA — nasłuchiwanie", NotificationManager.IMPORTANCE_LOW))
-                  }
+                  if (Build.VERSION.SDK_INT >= 26) getSystemService(NotificationManager::class.java)
+                      .createNotificationChannel(NotificationChannel(CHANNEL_ID, "JODA — nasłuchiwanie", NotificationManager.IMPORTANCE_LOW))
               }
 
               private fun notification(message: String): Notification {
@@ -1498,11 +1565,8 @@ jobs:
               }
 
               override fun onDestroy() {
-                  active = false
-                  handler.removeCallbacksAndMessages(null)
-                  recognizer?.cancel()
-                  recognizer?.destroy()
-                  recognizer = null
+                  running.set(false)
+                  try { recorder?.stop() } catch (_: Exception) {}
                   tts?.stop()
                   tts?.shutdown()
                   executor.shutdownNow()
@@ -1516,6 +1580,7 @@ jobs:
                   const val ACTION_STOP = "pl.joda.assistant.STOP_WAKE"
                   const val ACTION_LISTEN_ONCE = "pl.joda.assistant.LISTEN_ONCE"
                   const val ACTION_WAKE = "pl.joda.assistant.WAKE_DETECTED"
+                  private const val TAG = "JodaVosk"
                   private const val CHANNEL_ID = "joda_wake"
                   private const val NOTIFICATION_ID = 7101
               }
