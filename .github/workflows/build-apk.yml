@@ -1,4 +1,4 @@
-name: Build Darek APK
+name: Build JODA APK
 
 on:
   workflow_dispatch:
@@ -1529,6 +1529,10 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
+          key_start = s.find("private fun keyDialog()")
+          ask_start = s.find("private fun askAi(message: String)")
+          if key_start >= 0 and ask_start > key_start:
+              s = s[:key_start] + s[ask_start:]
           start = s.find("private fun askAi(message: String)")
           end = s.find("private fun ensureWakePermissionsAndStart()", start)
           if start < 0 or end < 0:
@@ -1584,8 +1588,8 @@ jobs:
           PY
 
           # Nie zostawiamy aktywnego zewnętrznego endpointu Gemini w źródłach aplikacji.
-          if grep -R -n -E 'generativelanguage.googleapis.com|gemini-3\\.5-flash' "$PROJECT_DIR/app/src/main"; then
-            echo "ERROR: znaleziono aktywne odwołanie do Gemini"
+          if grep -R -n -i -E 'generativelanguage.googleapis.com|gemini-3\\.5-flash|gemini_key|Google AI Studio|Gemini' "$PROJECT_DIR/app/src/main/java"; then
+            echo "ERROR: znaleziono pozostałości integracji Gemini"
             exit 1
           fi
 
@@ -1595,7 +1599,7 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Darek-debug-apk
+          name: JODA-debug-apk
           path: source/**/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
