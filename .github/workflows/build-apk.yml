@@ -1868,7 +1868,7 @@ jobs:
                       background = card(0xFF10283A.toInt(), 12)
                   }
                   telemetry.addView(chip("● OFFLINE"), LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(5) })
-                  telemetry.addView(chip("◈ POLSKI"), LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginHorizontal = dp(3) })
+                  telemetry.addView(chip("◈ POLSKI"), LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
                   telemetry.addView(chip("⌑ PRYWATNY"), LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginStart = dp(5) })
                   root.addView(telemetry)
 
