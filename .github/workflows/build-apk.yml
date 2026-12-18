@@ -412,7 +412,7 @@ jobs:
               override fun onBind(intent: Intent?): IBinder? = null
 
               companion object {
-                  private const val WAKE_WORD_GRAMMAR = "[\\\"darek\\\", \\\"hej darek\\\", \\\"halo darek\\\", \\\"[unk]\\\"]"
+                  private const val WAKE_WORD_GRAMMAR = """["darek", "hej darek", "halo darek", "[unk]"]"""
                   const val ACTION_START = "pl.joda.assistant.START_WAKE"
                   const val ACTION_STOP = "pl.joda.assistant.STOP_WAKE"
                   const val ACTION_WAKE = "pl.joda.assistant.WAKE_DETECTED"
