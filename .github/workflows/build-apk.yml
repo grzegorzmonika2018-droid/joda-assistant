@@ -1410,7 +1410,7 @@ jobs:
                   var command: Recognizer? = null
                   try {
                       val activeModel = model ?: return
-                      wake = Recognizer(activeModel, 16000.0f, "[\\"joda\\", \\"joda\\", \\"[unk]\\"]")
+                      wake = Recognizer(activeModel, 16000.0f, "[\"joda\", \"[unk]\"]")
                       val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                       if (min <= 0) throw IllegalStateException("Nieprawidłowy rozmiar bufora AudioRecord: $min")
                       val localRecorder = AudioRecord(MediaRecorder.AudioSource.MIC, 16000,
@@ -1490,7 +1490,7 @@ jobs:
                                   command = null
                                   commandMode = false
                                   wake?.close()
-                                  wake = Recognizer(activeModel, 16000.0f, "[\\"joda\\", \\"[unk]\\"]")
+                                  wake = Recognizer(activeModel, 16000.0f, "[\"joda\", \"[unk]\"]")
                                   if (spoken.isBlank()) {
                                       updateNotification("Nie rozpoznano polecenia — wracam do nasłuchu")
                                       speak("Nie usłyszałem polecenia. Powiedz jeszcze raz Joda.")
