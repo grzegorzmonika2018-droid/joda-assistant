@@ -113,7 +113,7 @@ jobs:
           if 'com.alphacephei:vosk-android' not in gs:
               extra.append('    implementation("com.alphacephei:vosk-android:0.3.75")')
           if 'com.google.ai.edge.litertlm:litertlm-android' not in gs:
-              extra.append('    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")')
+              extra.append('    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")')
           if extra:
               gs += '\n\ndependencies {\n' + '\n'.join(extra) + '\n}\n'
               g.write_text(gs)
@@ -328,7 +328,7 @@ jobs:
                           val local = DarekCore(this).handleLocalCommand(message)
                           val reply = local ?: DarekLocalAI.answer(this, message)
                           speakInBackground(reply)
-                      } catch (e: Exception) { Log.e("DarekWake", "AI request failed", e); speakInBackground("Nie udało mi się uruchomić lokalnego modelu AI. Sprawdź, czy został pobrany.") }
+                      } catch (e: Exception) { Log.e("DarekWake", "AI request failed", e); val detail = e.message?.take(180) ?: "brak szczegółów"; speakInBackground("Błąd lokalnego AI: " + detail) }
                   }
               }
 
@@ -821,9 +821,9 @@ jobs:
           import java.net.URL
 
           object DarekLocalAI {
-              private const val MODEL_NAME = "Qwen3-0.6B.litertlm"
-              private const val MODEL_URL = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
-              private const val MIN_MODEL_BYTES = 500L * 1024L * 1024L
+              private const val MODEL_NAME = "Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm"
+              private const val MODEL_URL = "https://huggingface.co/litert-community/Qwen3-1.7B/resolve/main/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm"
+              private const val MIN_MODEL_BYTES = 850L * 1024L * 1024L
               private val lock = Any()
               private var engine: Engine? = null
               private var conversation: Conversation? = null
@@ -835,6 +835,8 @@ jobs:
               fun download(context: Context, onProgress: (Int) -> Unit = {}): Boolean {
                   val target = modelFile(context)
                   if (isModelDownloaded(context)) return true
+                  // Remove the previous 0.6B file so it cannot consume the space needed by the stronger model.
+                  File(context.applicationContext.filesDir, "Qwen3-0.6B.litertlm").delete()
                   val temp = File(target.parentFile, "$MODEL_NAME.part")
                   temp.delete()
                   val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
@@ -878,15 +880,9 @@ jobs:
                   require(file.exists() && file.length() >= MIN_MODEL_BYTES) { "Najpierw pobierz mój lokalny model AI przyciskiem „Pobierz AI offline”." }
                   if (conversation == null || loadedPath != file.absolutePath) {
                       closeLocked()
-                      val gpuEngine = Engine(EngineConfig(modelPath = file.absolutePath, backend = Backend.GPU(), cacheDir = context.applicationContext.cacheDir.absolutePath))
-                      try {
-                          gpuEngine.initialize()
-                          engine = gpuEngine
-                      } catch (gpuError: Exception) {
-                          val cpuEngine = Engine(EngineConfig(modelPath = file.absolutePath, backend = Backend.CPU(), cacheDir = context.applicationContext.cacheDir.absolutePath))
-                          cpuEngine.initialize()
-                          engine = cpuEngine
-                      }
+                      val cpuEngine = Engine(EngineConfig(modelPath = file.absolutePath, backend = Backend.CPU(), cacheDir = context.applicationContext.cacheDir.absolutePath))
+                      cpuEngine.initialize()
+                      engine = cpuEngine
                       conversation = checkNotNull(engine).createConversation(
                           ConversationConfig(systemInstruction = Contents.of(DarekCore(context).promptWithMemory()))
                       )
@@ -911,13 +907,13 @@ jobs:
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
           old = 'val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }'
-          new = 'val model = Button(this).apply { text = if (DarekLocalAI.isModelDownloaded(this@MainActivity)) "Lokalne AI Darka: gotowe" else "Pobierz własne AI offline (ok. 586 MB)"; setOnClickListener { downloadLocalModel() } }'
+          new = 'val model = Button(this).apply { text = if (DarekLocalAI.isModelDownloaded(this@MainActivity)) "Lokalne AI Darka: gotowe" else "Pobierz własne AI offline (ok. 932 MB)"; setOnClickListener { downloadLocalModel() } }'
           if old not in s: raise SystemExit("Nie znaleziono przycisku Gemini w MainActivity")
           s = s.replace(old, new, 1)
           s = s.replace('root.addView(input); root.addView(send); root.addView(mic); root.addView(key); root.addView(wake);', 'root.addView(input); root.addView(send); root.addView(mic); root.addView(model); root.addView(wake);', 1)
           marker = '    private fun askAi(message: String) {'
           method = '''              private fun downloadLocalModel() {
-                  addLine("Darek", "Pobieram lokalny model AI. To jednorazowe pobieranie około 586 MB. Po pobraniu będę odpowiadał bez internetu.")
+                  addLine("Darek", "Pobieram mocniejszy lokalny model Qwen3 1.7B. To jednorazowe pobieranie około 932 MB. Po pobraniu będę odpowiadał bez internetu.")
                   executor.execute {
                       try {
                           DarekLocalAI.download(this) { percent ->
