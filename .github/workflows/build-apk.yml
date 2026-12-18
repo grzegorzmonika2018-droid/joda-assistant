@@ -1185,7 +1185,7 @@ jobs:
               raise SystemExit("Nie znaleziono obliczania poziomu dźwięku")
           s = s.replace(rms_anchor, rms_anchor + "\\n                              if (rms > peakRms) peakRms = rms", 1)
           import re
-          pattern = r'if\\s*\\(spoken\\.isBlank\\(\\)\\)\\s*speakInBackground\\("Nie usłyszałem polecenia\\. Powiedz jeszcze raz Darek\\."\\)\\s*else\\s*answerInBackground\\(spoken\\)'
+          pattern = r'(?m)^([ \\t]*)if\\s*\\(spoken\\.isBlank\\(\\)\\)\\s*speakInBackground\\("Nie usłyszałem polecenia\\. Powiedz jeszcze raz Darek\\."\\)\\s*else\\s*answerInBackground\\(spoken\\)'
           def diagnostic(match):
               i = match.group(1)
               return "\\n".join([
