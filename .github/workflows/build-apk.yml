@@ -59,6 +59,7 @@ jobs:
             exit 1
           fi
           PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          export PROJECT_DIR
           test -f "$PROJECT_DIR/build.gradle.kts"
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           # LiteRT-LM 0.18.0 is built with Kotlin metadata 2.4.0.
@@ -78,9 +79,9 @@ jobs:
           """
           if "com.android.tools:r8:9.10.1" not in s:
               if s.lstrip().startswith("pluginManagement {"):
-                  s = s.replace("pluginManagement {", block.rstrip()[:-1] + "\\n", 1)
+                  s = s.replace("pluginManagement {", block.rstrip()[:-1] + "\n", 1)
               else:
-                  s = block + "\\n" + s
+                  s = block + "\n" + s
               p.write_text(s)
           PY
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
