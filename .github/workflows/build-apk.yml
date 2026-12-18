@@ -1157,7 +1157,7 @@ jobs:
           if old_rms not in s:
               raise SystemExit("Nie znaleziono progu wykrywania mowy")
           s = s.replace(old_rms, "if (rms > 180.0) { heardSpeech = true; lastVoiceAt = now }", 1)
-          old_partial = 'if (partial.isNotBlank() && heardSpeech) lastVoiceAt = now'
+          old_partial = 'if (partial.isNotBlank()) { lastPartial = partial; if (heardSpeech) lastVoiceAt = now }'
           if old_partial not in s:
               raise SystemExit("Nie znaleziono obsługi częściowego rozpoznania")
           new_partial = """if (partial.isNotBlank()) {
