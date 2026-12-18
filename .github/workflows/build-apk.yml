@@ -1271,6 +1271,134 @@ jobs:
           print("Dodano pomiar sygnału do pierwszej pętli nasłuchu; używane źródło MIC.")
           PY
 
+
+      - name: Fix voice feedback and wait for offline model
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          service = root / "WakeWordService.kt"
+          s = service.read_text()
+
+          # Keep a pending one-shot request until the Polish Vosk model is actually ready.
+          s = s.replace(
+              "private var lastWake = 0L",
+              "private var lastWake = 0L\n              @Volatile private var pendingListen = false"
+          )
+          old = """model = loaded
+                          if (running) startAudioLoop()"""
+          new = """model = loaded
+                          if (pendingListen) {
+                              pendingListen = false
+                              mainHandler.post { waitForWakeRecorderAndStartCommand() }
+                          } else if (running) startAudioLoop()"""
+          if old not in s: raise SystemExit("Nie znaleziono callbacku ładowania modelu")
+          s = s.replace(old, new, 1)
+
+          old = """if (intent?.action == ACTION_LISTEN_ONCE) {
+                      triggered.set(true)
+                      running = false
+                      try { audioRecord?.stop() } catch (_: Exception) {}
+                      updateNotification("Darek słucha — lokalne rozpoznawanie mowy")
+                      mainHandler.post { waitForWakeRecorderAndStartCommand() }
+                      return START_STICKY
+                  }"""
+          new = """if (intent?.action == ACTION_LISTEN_ONCE) {
+                      triggered.set(true)
+                      running = false
+                      try { audioRecord?.stop() } catch (_: Exception) {}
+                      if (model == null) {
+                          pendingListen = true
+                          updateNotification("Darek ładuje polski model mowy — chwila cierpliwości")
+                      } else {
+                          updateNotification("Darek słucha — lokalne rozpoznawanie mowy")
+                          mainHandler.post { waitForWakeRecorderAndStartCommand() }
+                      }
+                      return START_STICKY
+                  }"""
+          if old not in s: raise SystemExit("Nie znaleziono obsługi przycisku jednorazowego nasłuchu")
+          s = s.replace(old, new, 1)
+
+          # Send recognition and failure messages back to the visible conversation window.
+          anchor = "private fun startCommandListening()"
+          helper = """private fun notifyUi(message: String) {
+                  sendBroadcast(Intent(ACTION_UI_UPDATE).putExtra("text", message))
+              }
+
+              """
+          if anchor not in s: raise SystemExit("Nie znaleziono funkcji rozpoznawania polecenia")
+          s = s.replace(anchor, helper + anchor, 1)
+          s = s.replace(
+              'updateNotification("Darek słucha polecenia — rozpoznawanie offline")',
+              'updateNotification("Darek słucha polecenia — rozpoznawanie offline")\n                  notifyUi("Mikrofon aktywny. Mów teraz — rozpoznaję lokalnie.")',
+              1
+          )
+          old = """val spoken = command.toString().trim().ifBlank { lastPartial.trim() }
+                          if (spoken.isBlank()) speakInBackground("Nie usłyszałem polecenia. Powiedz jeszcze raz Darek.")
+                          else answerInBackground(spoken)"""
+          new = """val spoken = command.toString().trim().ifBlank { lastPartial.trim() }
+                          if (spoken.isBlank()) {
+                              notifyUi("Nie udało się rozpoznać słów. Sprawdź, czy mikrofon odbiera głos, i spróbuj ponownie.")
+                              speakInBackground("Nie usłyszałem polecenia. Spróbuj ponownie.")
+                          } else {
+                              notifyUi("Rozpoznano: " + spoken)
+                              answerInBackground(spoken)
+                          }"""
+          if old not in s: raise SystemExit("Nie znaleziono miejsca przekazania rozpoznanego tekstu")
+          s = s.replace(old, new, 1)
+          s = s.replace(
+              'Log.e("DarekWake", "Offline command recognition failed", e)',
+              'Log.e("DarekWake", "Offline command recognition failed", e)\n                          notifyUi("Błąd rozpoznawania: " + (e.message ?: "nieznany błąd"))',
+              1
+          )
+          s = s.replace(
+              'private const val CHANNEL_ID = "darek_wake"',
+              'const val ACTION_UI_UPDATE = "pl.joda.assistant.UI_UPDATE"\n                  private const val CHANNEL_ID = "darek_wake"',
+              1
+          )
+          service.write_text(s)
+
+          activity = root / "MainActivity.kt"
+          a = activity.read_text()
+          for imp in ["import android.content.BroadcastReceiver\n", "import android.content.Context\n", "import android.content.IntentFilter\n"]:
+              if imp not in a:
+                  a = a.replace("import android.content.Intent\n", "import android.content.Intent\n" + imp, 1)
+          marker = "private val requestNotifications = 46"
+          receiver = """
+              private val voiceUpdateReceiver = object : BroadcastReceiver() {
+                  override fun onReceive(context: Context?, intent: Intent?) {
+                      val message = intent?.getStringExtra("text") ?: return
+                      addLine("MIKROFON", message)
+                  }
+              }
+          """
+          if marker not in a: raise SystemExit("Nie znaleziono pól MainActivity")
+          a = a.replace(marker, marker + "\n" + receiver, 1)
+          old = """buildUi()
+                  addLine("Darek", "Cześć! Jestem Darek. Przygotowuję nasłuchiwanie hasła.")"""
+          new = """buildUi()
+                  val voiceFilter = IntentFilter(WakeWordService.ACTION_UI_UPDATE)
+                  if (android.os.Build.VERSION.SDK_INT >= 33) {
+                      registerReceiver(voiceUpdateReceiver, voiceFilter, Context.RECEIVER_NOT_EXPORTED)
+                  } else {
+                      @Suppress("DEPRECATION")
+                      registerReceiver(voiceUpdateReceiver, voiceFilter)
+                  }
+                  addLine("Darek", "Cześć! Jestem Darek. Przygotowuję nasłuchiwanie hasła.")"""
+          if old not in a: raise SystemExit("Nie znaleziono inicjalizacji interfejsu")
+          a = a.replace(old, new, 1)
+          old = """if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
+                  executor.shutdownNow(); super.onDestroy()"""
+          new = """try { unregisterReceiver(voiceUpdateReceiver) } catch (_: Exception) {}
+                  if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
+                  executor.shutdownNow(); super.onDestroy()"""
+          if old not in a: raise SystemExit("Nie znaleziono onDestroy MainActivity")
+          a = a.replace(old, new, 1)
+          activity.write_text(a)
+          print("Dodano widoczny zapis rozpoznanej mowy, komunikaty błędów i oczekiwanie na gotowość modelu Vosk.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
