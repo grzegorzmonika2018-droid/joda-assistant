@@ -416,7 +416,7 @@ jobs:
                   getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(message))
               }
 
-    override fun onDestroy() {
+              override fun onDestroy() {
                   running = false
                   triggered.set(true)
                   try { audioRecord?.stop() } catch (_: Exception) {}
