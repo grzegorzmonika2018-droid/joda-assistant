@@ -1838,7 +1838,7 @@ jobs:
                   brand.addView(text("J O D A", 25f, cyan, true))
                   brand.addView(text("TWÓJ OSOBISTY ASYSTENT", 10f, muted, true))
                   header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-                  header.addView(text("●  PRIVATE AI", 11f, cyan, true))
+                  header.addView(text("◉  NEURAL CORE", 11f, cyan, true))
                   root.addView(header)
                   val status = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
@@ -1868,7 +1868,34 @@ jobs:
                       ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
                       elevation = dp(12).toFloat()
                   }
-                  hero.addView(orb, LinearLayout.LayoutParams(dp(112), dp(112)))
+                  val coreFrame = android.widget.FrameLayout(this).apply {
+                      val halo = android.view.View(this@MainActivity).apply {
+                          background = android.graphics.drawable.GradientDrawable().apply {
+                              shape = android.graphics.drawable.GradientDrawable.OVAL
+                              setColor(android.graphics.Color.TRANSPARENT)
+                              setStroke(dp(2), 0x8061D9E8.toInt())
+                          }
+                      }
+                      addView(halo, android.widget.FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER))
+                      addView(orb, android.widget.FrameLayout.LayoutParams(dp(108), dp(108), Gravity.CENTER))
+                      android.animation.ObjectAnimator.ofFloat(halo, android.view.View.SCALE_X, 1f, 1.13f).apply {
+                          duration = 1900; repeatCount = android.animation.ValueAnimator.INFINITE
+                          repeatMode = android.animation.ValueAnimator.REVERSE; start()
+                      }
+                      android.animation.ObjectAnimator.ofFloat(halo, android.view.View.SCALE_Y, 1f, 1.13f).apply {
+                          duration = 1900; repeatCount = android.animation.ValueAnimator.INFINITE
+                          repeatMode = android.animation.ValueAnimator.REVERSE; start()
+                      }
+                      android.animation.ObjectAnimator.ofFloat(halo, android.view.View.ALPHA, 0.9f, 0.28f).apply {
+                          duration = 1900; repeatCount = android.animation.ValueAnimator.INFINITE
+                          repeatMode = android.animation.ValueAnimator.REVERSE; start()
+                      }
+                      android.animation.ObjectAnimator.ofFloat(orb, android.view.View.ALPHA, 0.92f, 1f).apply {
+                          duration = 2400; repeatCount = android.animation.ValueAnimator.INFINITE
+                          repeatMode = android.animation.ValueAnimator.REVERSE; start()
+                      }
+                  }
+                  hero.addView(coreFrame, LinearLayout.LayoutParams(dp(144), dp(144)))
                   hero.addView(text("Powiedz „Joda”", 19f, white, true).apply {
                       gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
                   })
