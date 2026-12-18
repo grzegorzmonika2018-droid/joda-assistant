@@ -1583,6 +1583,8 @@ jobs:
           }
           for old, new in replacements.items():
               s = s.replace(old, new)
+          # Preserve internal Kotlin type names; only the visible assistant identity changes.
+          s = s.replace("JodaCore", "DarekCore").replace("JodaLocalAI", "DarekLocalAI").replace("JodaPhoneActions", "DarekPhoneActions")
           p.write_text(s)
           print("Interfejs czatu korzysta wyłącznie z lokalnego Qwen3; usunięto wywołania Gemini z aktywnej ścieżki rozmowy.")
           PY
