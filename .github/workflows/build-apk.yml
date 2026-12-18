@@ -1112,6 +1112,62 @@ jobs:
           print("Naprawiono przekazanie mikrofonu między wykryciem hasła a rozpoznaniem polecenia.")
           PY
 
+      - name: Stabilize microphone handoff and capture spoken commands
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          old = 'mainHandler.postDelayed({ startCommandListening() }, 700)'
+          new = 'waitForWakeRecorderAndStartCommand()'
+          if old not in s:
+              raise SystemExit("Nie znaleziono miejsca przekazania mikrofonu po haśle")
+          s = s.replace(old, new, 1)
+          anchor = '              private fun startCommandListening() {'
+          method = """              private fun waitForWakeRecorderAndStartCommand(attempt: Int = 0) {
+                  val previous = worker
+                  if (previous != null && previous.isAlive && attempt < 30) {
+                      mainHandler.postDelayed({ waitForWakeRecorderAndStartCommand(attempt + 1) }, 100)
+                      return
+                  }
+                  if (previous != null && previous.isAlive) {
+                      Log.w("DarekWake", "Wake recorder did not stop in time; proceeding with explicit handoff")
+                  }
+                  startCommandListening()
+              }
+
+          """
+          if anchor not in s:
+              raise SystemExit("Nie znaleziono funkcji rozpoznawania polecenia")
+          s = s.replace(anchor, method + anchor, 1)
+          s = s.replace('if (rms > 450.0) { heardSpeech = true; lastVoiceAt = now }',
+                        'if (rms > 180.0) { heardSpeech = true; lastVoiceAt = now }')
+          old_partial = '''                                  if (partial.isNotBlank() && heardSpeech) lastVoiceAt = now'''
+          new_partial = '''                                  if (partial.isNotBlank()) {
+                                      heardSpeech = true
+                                      lastVoiceAt = now
+                                      command.setLength(0)
+                                      command.append(partial)
+                                  }'''
+          if old_partial not in s:
+              raise SystemExit("Nie znaleziono obsługi częściowego rozpoznania")
+          s = s.replace(old_partial, new_partial, 1)
+          old_final = '''                          if (tail.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(tail) }
+                          val spoken = command.toString().trim()'''
+          new_final = '''                          if (tail.isNotBlank()) {
+                              command.setLength(0)
+                              command.append(tail)
+                          }
+                          val spoken = command.toString().trim()
+                          Log.i("DarekWake", "Command recognition finished; chars=" + spoken.length + ", heardSpeech=" + heardSpeech)'''
+          if old_final not in s:
+              raise SystemExit("Nie znaleziono końcowego odczytu polecenia")
+          s = s.replace(old_final, new_final, 1)
+          p.write_text(s)
+          print("Przekazanie mikrofonu czeka na zwolnienie poprzedniego AudioRecord; poprawiono próg i zapis częściowego rozpoznania.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
