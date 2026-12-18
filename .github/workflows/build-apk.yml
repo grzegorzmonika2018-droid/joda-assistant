@@ -1119,53 +1119,51 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
-          old = 'mainHandler.postDelayed({ startCommandListening() }, 700)'
-          new = 'waitForWakeRecorderAndStartCommand()'
+          old = "mainHandler.postDelayed({ startCommandListening() }, 700)"
           if old not in s:
               raise SystemExit("Nie znaleziono miejsca przekazania mikrofonu po haśle")
-          s = s.replace(old, new, 1)
-          anchor = '              private fun startCommandListening() {'
-          method = """              private fun waitForWakeRecorderAndStartCommand(attempt: Int = 0) {
+          s = s.replace(old, "waitForWakeRecorderAndStartCommand()", 1)
+          anchor = "private fun startCommandListening()"
+          if anchor not in s:
+              raise SystemExit("Nie znaleziono funkcji rozpoznawania polecenia")
+          method = """private fun waitForWakeRecorderAndStartCommand(attempt: Int = 0) {
                   val previous = worker
                   if (previous != null && previous.isAlive && attempt < 30) {
                       mainHandler.postDelayed({ waitForWakeRecorderAndStartCommand(attempt + 1) }, 100)
                       return
                   }
                   if (previous != null && previous.isAlive) {
-                      Log.w("DarekWake", "Wake recorder did not stop in time; proceeding with explicit handoff")
+                      Log.w("DarekWake", "Wake recorder did not stop in time")
                   }
                   startCommandListening()
               }
 
-          """
-          if anchor not in s:
-              raise SystemExit("Nie znaleziono funkcji rozpoznawania polecenia")
+              """
           s = s.replace(anchor, method + anchor, 1)
-          s = s.replace('if (rms > 450.0) { heardSpeech = true; lastVoiceAt = now }',
-                        'if (rms > 180.0) { heardSpeech = true; lastVoiceAt = now }')
-          old_partial = '''                                  if (partial.isNotBlank() && heardSpeech) lastVoiceAt = now'''
-          new_partial = '''                                  if (partial.isNotBlank()) {
+          old_rms = "if (rms > 450.0) { heardSpeech = true; lastVoiceAt = now }"
+          if old_rms not in s:
+              raise SystemExit("Nie znaleziono progu wykrywania mowy")
+          s = s.replace(old_rms, "if (rms > 180.0) { heardSpeech = true; lastVoiceAt = now }", 1)
+          old_partial = 'if (partial.isNotBlank() && heardSpeech) lastVoiceAt = now'
+          if old_partial not in s:
+              raise SystemExit("Nie znaleziono obsługi częściowego rozpoznania")
+          new_partial = """if (partial.isNotBlank()) {
                                       heardSpeech = true
                                       lastVoiceAt = now
                                       command.setLength(0)
                                       command.append(partial)
-                                  }'''
-          if old_partial not in s:
-              raise SystemExit("Nie znaleziono obsługi częściowego rozpoznania")
+                                  }"""
           s = s.replace(old_partial, new_partial, 1)
-          old_final = '''                          if (tail.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(tail) }
-                          val spoken = command.toString().trim()'''
-          new_final = '''                          if (tail.isNotBlank()) {
+          old_tail = 'if (tail.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(tail) }'
+          if old_tail not in s:
+              raise SystemExit("Nie znaleziono końcowego odczytu polecenia")
+          new_tail = """if (tail.isNotBlank()) {
                               command.setLength(0)
                               command.append(tail)
-                          }
-                          val spoken = command.toString().trim()
-                          Log.i("DarekWake", "Command recognition finished; chars=" + spoken.length + ", heardSpeech=" + heardSpeech)'''
-          if old_final not in s:
-              raise SystemExit("Nie znaleziono końcowego odczytu polecenia")
-          s = s.replace(old_final, new_final, 1)
+                          }"""
+          s = s.replace(old_tail, new_tail, 1)
           p.write_text(s)
-          print("Przekazanie mikrofonu czeka na zwolnienie poprzedniego AudioRecord; poprawiono próg i zapis częściowego rozpoznania.")
+          print("Poprawiono przekazanie mikrofonu i przechwytywanie częściowej transkrypcji.")
           PY
 
       - name: Build debug APK
