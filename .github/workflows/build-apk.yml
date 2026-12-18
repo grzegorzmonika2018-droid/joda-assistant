@@ -1391,8 +1391,13 @@ jobs:
                       ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
                       ACTION_LISTEN_ONCE -> {
                           commandRequested = true
-                          if (model == null) updateNotification("JODA ładuje polski model mowy")
-                          else if (!running.get()) { running.set(true); startAudioLoop() }
+                          // Mark the service as running even while Vosk is still loading.
+                          // The model-ready callback will then start the audio loop.
+                          if (!running.get()) {
+                              running.set(true)
+                              if (model != null) startAudioLoop()
+                          }
+                          updateNotification(if (model == null) "JODA ładuje polski model mowy" else "JODA przechodzi do nasłuchu polecenia")
                           return START_STICKY
                       }
                   }
@@ -1432,6 +1437,20 @@ jobs:
                           if (count < 0) throw IllegalStateException("Błąd odczytu mikrofonu: $count")
                           if (count == 0) continue
                           val now = SystemClock.elapsedRealtime()
+                          // Re-check the manual listen request on every audio frame.
+                          // Previously this flag was read only once before the loop,
+                          // so tapping the microphone button could be silently ignored.
+                          if (!commandMode && commandRequested) {
+                              commandMode = true
+                              commandRequested = false
+                              commandStarted = now
+                              lastVoice = now
+                              commandText = StringBuilder()
+                              lastPartial = ""
+                              command?.close()
+                              command = Recognizer(activeModel, 16000.0f)
+                              updateNotification("JODA słucha polecenia — mów teraz")
+                          }
                           if (!commandMode) {
                               if (wake!!.acceptWaveForm(buffer, count)) {
                                   val phrase = JSONObject(wake.result).optString("text", "")
