@@ -1004,9 +1004,9 @@ jobs:
 
           # Remove the obsolete Gemini key dialog and all unused cloud API imports.
           s = p.read_text()
-          if "    private fun keyDialog() {" in s:
-              start = s.index("              private fun keyDialog() {")
-              end = s.index("    private fun askAi(message: String) {", start)
+          if "private fun keyDialog() {" in s:
+              start = s.index("private fun keyDialog() {")
+              end = s.index("private fun askAi(message: String) {", start)
               s = s[:start] + s[end:]
           for line in [
               "import android.app.AlertDialog\n",
@@ -1018,8 +1018,8 @@ jobs:
               s = s.replace(line, "")
 
           # Route all typed and saved notes through the same persistent DarekCore memory.
-          start = s.index("    private fun saveNote() {")
-          end = s.index("    override fun onDestroy()", start)
+          start = s.index("private fun saveNote() {")
+          end = s.index("override fun onDestroy()", start)
           memory_methods = """    private fun saveNote() {
                   val note = input.text.toString().trim()
                   if (note.isEmpty()) { Toast.makeText(this, "Najpierw wpisz notatkę.", Toast.LENGTH_SHORT).show(); return }
