@@ -223,7 +223,7 @@ jobs:
                               16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                           val bufferSize = maxOf(minBuffer, 8192)
                           val recorder = AudioRecord(
-                              MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                              MediaRecorder.AudioSource.MIC,
                               16000,
                               AudioFormat.CHANNEL_IN_MONO,
                               AudioFormat.ENCODING_PCM_16BIT,
@@ -306,7 +306,7 @@ jobs:
                           val activeModel = model ?: throw IllegalStateException("Brak lokalnego modelu polskiej mowy")
                           commandRecognizer = Recognizer(activeModel, 16000.0f)
                           val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                          recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                          recorder = AudioRecord(MediaRecorder.AudioSource.MIC, 16000,
                               AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, 8192))
                           if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Nie można uruchomić mikrofonu")
                           audioRecord = recorder
@@ -314,28 +314,29 @@ jobs:
                           val buffer = ShortArray(2048)
                           val command = StringBuilder()
                           var heardSpeech = false
+                          var lastPartial = ""
                           var lastVoiceAt = SystemClock.elapsedRealtime()
                           val startedAt = SystemClock.elapsedRealtime()
-                          while (triggered.get() && SystemClock.elapsedRealtime() - startedAt < 12000) {
+                          while (triggered.get() && SystemClock.elapsedRealtime() - startedAt < 20000) {
                               val n = recorder.read(buffer, 0, buffer.size)
                               if (n <= 0) continue
                               var energy = 0.0
                               for (i in 0 until n) energy += buffer[i].toDouble() * buffer[i].toDouble()
                               val rms = kotlin.math.sqrt(energy / n)
                               val now = SystemClock.elapsedRealtime()
-                              if (rms > 450.0) { heardSpeech = true; lastVoiceAt = now }
+                              if (rms > 220.0) { heardSpeech = true; lastVoiceAt = now }
                               if (commandRecognizer.acceptWaveForm(buffer, n)) {
                                   val phrase = JSONObject(commandRecognizer.result).optString("text", "").trim()
                                   if (phrase.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(phrase) }
                               } else {
                                   val partial = JSONObject(commandRecognizer.partialResult).optString("partial", "").trim()
-                                  if (partial.isNotBlank() && heardSpeech) lastVoiceAt = now
+                                  if (partial.isNotBlank()) { lastPartial = partial; if (heardSpeech) lastVoiceAt = now }
                               }
                               if (heardSpeech && now - lastVoiceAt > 1300) break
                           }
                           val tail = JSONObject(commandRecognizer.finalResult).optString("text", "").trim()
                           if (tail.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(tail) }
-                          val spoken = command.toString().trim()
+                          val spoken = command.toString().trim().ifBlank { lastPartial.trim() }
                           if (spoken.isBlank()) speakInBackground("Nie usłyszałem polecenia. Powiedz jeszcze raz Darek.")
                           else answerInBackground(spoken)
                       } catch (e: Exception) {
@@ -1152,7 +1153,7 @@ jobs:
 
               """
           s = s.replace(anchor, method + anchor, 1)
-          old_rms = "if (rms > 450.0) { heardSpeech = true; lastVoiceAt = now }"
+          old_rms = "if (rms > 220.0) { heardSpeech = true; lastVoiceAt = now }"
           if old_rms not in s:
               raise SystemExit("Nie znaleziono progu wykrywania mowy")
           s = s.replace(old_rms, "if (rms > 180.0) { heardSpeech = true; lastVoiceAt = now }", 1)
@@ -1209,7 +1210,7 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
-          s = s.replace("MediaRecorder.AudioSource.VOICE_RECOGNITION", "MediaRecorder.AudioSource.MIC")
+          s = s.replace("MediaRecorder.AudioSource.MIC", "MediaRecorder.AudioSource.MIC")
           lines = s.splitlines()
           wi = next((i for i,line in enumerate(lines) if "while (running && !Thread.currentThread().isInterrupted)" in line), None)
           if wi is None:
