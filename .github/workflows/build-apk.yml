@@ -1218,7 +1218,7 @@ jobs:
               raise SystemExit("Nie znaleziono obliczania poziomu dźwięku")
           s = s.replace(rms_anchor, rms_anchor + "\n                              if (rms > peakRms) peakRms = rms", 1)
           import re
-          pattern = r'(?m)^([ \t]*)if\s*\(spoken\.isBlank\(\)\)\s*speakInBackground\("Nie usłyszałem polecenia\. Powiedz jeszcze raz Darek\."\)\s*else\s*answerInBackground\(spoken\)'
+          pattern = r"(?m)^([ \t]*)val spoken = command\.toString\(\)\.trim\(\)\.ifBlank \{ lastPartial\.trim\(\) \}\n[ \t]*if \(spoken\.isBlank\(\)\) speakInBackground\(\"Nie usłyszałem polecenia\. Powiedz jeszcze raz Darek\.\"\)\n[ \t]*else answerInBackground\(spoken\)"
           def diagnostic(match):
               i = match.group(1)
               return "\n".join([
@@ -1339,7 +1339,7 @@ jobs:
           def report_match(match):
               indent = match.group(1)
               inner = indent + "    "
-              return "\\n".join([
+              return "\n".join([
                   indent + "val spoken = command.toString().trim().ifBlank { lastPartial.trim() }",
                   indent + "if (spoken.isBlank()) {",
                   inner + 'notifyUi("Nie udało się rozpoznać słów. Sprawdź mikrofon i spróbuj ponownie.")',
