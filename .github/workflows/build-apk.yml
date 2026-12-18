@@ -1518,7 +1518,7 @@ jobs:
                                   command = null
                                   commandMode = false
                                   wake?.close()
-                                  wake = Recognizer(activeModel, 16000.0f, "[\"joda\", \"[unk]\"]")
+                                  wake = Recognizer(activeModel, 16000.0f) // Zawsze pełny model także po zakończeniu polecenia.
                                   if (spoken.isBlank()) {
                                       updateNotification("Nie rozpoznano polecenia — wracam do nasłuchu")
                                       speak("Nie usłyszałem polecenia. Powiedz jeszcze raz Joda.")
@@ -1548,7 +1548,12 @@ jobs:
                       .replace('ą','a').replace('ć','c').replace('ę','e').replace('ł','l')
                       .replace('ń','n').replace('ó','o').replace('ś','s').replace('ź','z').replace('ż','z')
                       .replace(Regex("[^a-z ]"), " ").trim()
-                  return normalized.split(Regex("\\s+")).any { it == "joda" || it == "yoda" }
+                  // Polski model Vosk nie zawsze ma nazwę „Joda” w słowniku.
+                  // Akceptujemy najbliższe fonetyczne wyniki rozpoznawania.
+                  return normalized.split(Regex("\\s+")).any {
+                      it == "joda" || it == "yoda" || it == "joga" || it == "jota" ||
+                      it == "ioda" || it == "jode" || it == "jodo"
+                  }
               }
 
               private fun answer(message: String) {
