@@ -1680,19 +1680,15 @@ jobs:
             exit 1
           fi
 
-      - name: Add explicit local learning and consent-based phone actions
+      - name: Add stable local learning memory
         run: |
           cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/JodaLearning.kt" <<'KOTLIN'
           package pl.joda.assistant
 
           import android.content.Context
           import org.json.JSONArray
-          import java.util.Locale
 
-          /**
-           * Small on-device learning store. It learns explicit user corrections as
-           * retrieval/context rules; it does not silently fine-tune model weights.
-           */
+          /** Explicit user-taught rules stored only in this app's private storage. */
           class JodaLearning(context: Context) {
               private val prefs = context.applicationContext.getSharedPreferences("joda_learning_v1", Context.MODE_PRIVATE)
 
@@ -1701,17 +1697,17 @@ jobs:
                   val rule = raw.trim().replace(Regex("\\s+"), " ")
                   if (rule.length < 3) return "Powiedz dokładniej, czego mam się nauczyć."
                   val rules = readRules()
-                  if ((0 until rules.length()).any { rules.optString(it).equals(rule, ignoreCase = true) }) return "Tę zasadę już znam."
+                  if ((0 until rules.length()).any { rules.optString(it).equals(rule, true) }) return "Tę zasadę już znam."
                   rules.put(rule)
                   while (rules.length() > 60) rules.remove(0)
                   prefs.edit().putString("rules", rules.toString()).apply()
-                  return "Zapisałem nową zasadę w lokalnej pamięci i wykorzystam ją w kolejnych rozmowach."
+                  return "Zapisałem tę zasadę w pamięci telefonu."
               }
 
-              fun context(): String {
+              fun contextText(): String {
                   val rules = readRules()
                   if (rules.length() == 0) return ""
-                  val out = StringBuilder("ZASADY WYUCZONE OD UŻYTKOWNIKA (lokalne dane, stosuj gdy pasują):\n")
+                  val out = StringBuilder("ZASADY OD UŻYTKOWNIKA (lokalna pamięć):\n")
                   val start = (rules.length() - 25).coerceAtLeast(0)
                   for (i in start until rules.length()) out.append("- ").append(rules.optString(i)).append('\n')
                   return out.toString()
@@ -1724,96 +1720,38 @@ jobs:
           KOTLIN
 
           python3 - <<'PY'
-          import os
+          import os, re
           from pathlib import Path
-          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
-          p = root / "DarekCore.kt"
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/DarekCore.kt"
           s = p.read_text()
-          if "private val appContext = context.applicationContext" not in s:
-              s = s.replace(
-                  'private val prefs = context.applicationContext.getSharedPreferences("darek_core", Context.MODE_PRIVATE)',
-                  'private val appContext = context.applicationContext\n              private val prefs = appContext.getSharedPreferences("darek_core", Context.MODE_PRIVATE)',
-                  1
+          if "JodaLearning(appContext)" not in s:
+              s = re.sub(
+                  r'(class DarekCore\(context: Context\) \{\s*)',
+                  r'\1              private val appContext = context.applicationContext\n',
+                  s, count=1
               )
-          if "LEARN_RULE" not in s:
-              s = s.replace("REMEMBER, RECALL, CLEAR_MEMORY, WEATHER, WEB_SEARCH, OPEN_APP, GENERAL_CHAT",
-                            "REMEMBER, RECALL, CLEAR_MEMORY, LEARN_RULE, WEATHER, WEB_SEARCH, OPEN_APP, GENERAL_CHAT", 1)
-              anchor = 'q.startsWith("zapamietaj ") || q.startsWith("zapamiętaj ") ||'
-              s = s.replace(anchor,
-                            'q.startsWith("poprawka:") || q.startsWith("naucz sie ") || q.startsWith("naucz się ") -> Intent.LEARN_RULE\n                      ' + anchor, 1)
-              # Correctly place the new branch before the existing remember branch.
-              s = s.replace('q.startsWith("poprawka:") || q.startsWith("naucz sie ") || q.startsWith("naucz się ") -> Intent.LEARN_RULE\n                      q.startsWith("zapamietaj ")',
-                            'q.startsWith("poprawka:") || q.startsWith("naucz sie ") || q.startsWith("naucz się ") -> Intent.LEARN_RULE\n                      q.startsWith("zapamietaj ")', 1)
-              case_anchor = 'Intent.CLEAR_MEMORY ->\n                          "Nie usuwam pamięci bez potwierdzenia. Otwórz ustawienia pamięci Darka, aby zdecydować, co skasować."'
-              if case_anchor not in s: raise SystemExit("Nie znaleziono gałęzi CLEAR_MEMORY")
-              s = s.replace(case_anchor, case_anchor + '''
-                      Intent.LEARN_RULE -> {
-                          val value = if (message.contains(":")) message.substringAfter(":").trim()
-                              else message.substringAfter(" ").trim().removePrefix("się ").removePrefix("ze ").removePrefix("że ")
-                          JodaLearning(appContext).saveRule(value)
-                      }''', 1)
-          if "JodaLearning(appContext).context()" not in s:
-              marker = 'return systemPrompt() + '
-              pos = s.find(marker)
-              if pos < 0: raise SystemExit("Nie znaleziono promptWithMemory")
-              line_end = s.find("\n", pos)
-              line = s[pos:line_end]
-              s = s[:pos] + line + ' + "\\n\\n" + JodaLearning(appContext).context()' + s[line_end:]
-          p.write_text(s)
-
-          p = root / "DarekPhoneActions.kt"
-          s = p.read_text()
-          insert = '''
-                          q.startsWith("napisz sms do ") || q.startsWith("wyślij sms do ") || q.startsWith("wyslij sms do ") -> {
-                              val rest = raw.substringAfter(" do ", "").trim()
-                              val number = Regex("""\\+?\\d[\d ()-]{5,}""").find(rest)?.value?.replace(Regex("[^\\d+]"), "")
-                              if (number.isNullOrBlank()) "Podaj numer telefonu."
-                              else {
-                                  val matchedNumber = Regex("""\+?\d[\d ()-]{5,}""").find(rest)
-                                  val body = if (matchedNumber == null) "" else rest.substring(matchedNumber.range.last + 1).trim()
-                                  if (body.isBlank()) "Dopowiedz treść wiadomości SMS."
-                                  else launch(ctx, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + number))
-                                      .putExtra("sms_body", body),
-                                      "Otwieram gotową wiadomość SMS. Sprawdź treść i sam naciśnij Wyślij.")
-                              }
-                          }
-                          q.startsWith("dodaj wydarzenie ") || q.startsWith("dodaj do kalendarza ") -> {
-                              val title = raw.substringAfter(" ", "").substringAfter(" ", "").trim()
-                              if (title.isBlank()) "Powiedz, jak nazwać wydarzenie."
-                              else launch(ctx, Intent(Intent.ACTION_INSERT, android.provider.CalendarContract.Events.CONTENT_URI)
-                                  .putExtra(android.provider.CalendarContract.Events.TITLE, title),
-                                  "Otwieram nowy wpis w kalendarzu. Uzupełnij datę i zapisz wydarzenie.")
-                          }
-                          q=="otworz wiadomosci" || q=="otworz sms" ->
-                              launchAppAny(ctx, listOf("com.google.android.apps.messaging", "com.samsung.android.messaging"), "Wiadomości")
-                          q=="otworz kalendarz" ->
-                              launchAppAny(ctx, listOf("com.google.android.calendar", "com.samsung.android.calendar"), "Kalendarz")
-                          q=="otworz telefon" ->
-                              launchAppAny(ctx, listOf("com.google.android.dialer", "com.samsung.android.dialer"), "Telefon")
-          '''
-          if "ACTION_SENDTO" not in s:
-              anchor = '                          q=="otworz youtube" -> app(ctx,"com.google.android.youtube","YouTube")'
-              if anchor not in s: raise SystemExit("Nie znaleziono miejsca na nowe polecenia telefonu")
-              s = s.replace(anchor, insert + "\n" + anchor, 1)
-          helper = '''
-              private fun launchAppAny(ctx: Context, packages: List<String>, label: String): String {
-                  for (pkg in packages) {
-                      val intent = ctx.packageManager.getLaunchIntentForPackage(pkg)
-                      if (intent != null) {
-                          intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                          ctx.startActivity(intent)
-                          return "Otwieram $label."
-                      }
+              needle = '              fun handleLocalCommand(message: String): String? {\n'
+              if needle not in s: raise SystemExit("Nie znaleziono funkcji obsługi poleceń")
+              s = s.replace(needle, needle + '''                  val taught = message.trim()
+                  if (taught.startsWith("poprawka:", ignoreCase = true) ||
+                      taught.startsWith("naucz się ", ignoreCase = true) ||
+                      taught.startsWith("naucz sie ", ignoreCase = true)) {
+                      val rule = taught.substringAfter(":").takeIf { taught.startsWith("poprawka:", true) }
+                          ?: taught.substringAfter(" ").removePrefix("się ").removePrefix("sie ")
+                      return JodaLearning(appContext).saveRule(rule)
                   }
-                  return "Nie znalazłem aplikacji $label."
-              }
-          '''
-          if "private fun launchAppAny" not in s:
-              anchor = '              private fun app(ctx:Context,pkg:String,label:String):String {'
-              if anchor not in s: raise SystemExit("Nie znaleziono helpera aplikacji")
-              s = s.replace(anchor, helper + "\n" + anchor, 1)
+          ''', 1)
+              prompt = re.search(r'(return systemPrompt\(\)\s*\+\s*"\\\\n\\\\nPRYWATNY KONTEKST[^\\n]*\n)', s)
+              if prompt:
+                  line = prompt.group(1)
+                  s = s.replace(line, line.rstrip("\n") + ' + "\\\\n\\\\n" + JodaLearning(appContext).contextText()\n', 1)
+              else:
+                  # Insert learning context at the stable return expression in promptWithMemory.
+                  m = re.search(r'(fun promptWithMemory\(\): String \{[\s\S]*?return systemPrompt\(\)[^\n]*)', s)
+                  if not m: raise SystemExit("Nie znaleziono miejsca do dołączenia pamięci do promptu")
+                  s = s[:m.end()] + ' + "\\\\n\\\\n" + JodaLearning(appContext).contextText()' + s[m.end():]
           p.write_text(s)
-          print("Dodano lokalne uczenie przez jawne poprawki oraz bezpieczne szkice SMS/kalendarza i otwieranie aplikacji.")
+          print("Local learning memory integrated.")
           PY
 
       - name: Build debug APK
