@@ -1166,6 +1166,77 @@ jobs:
           print("Poprawiono przekazanie mikrofonu i przechwytywanie częściowej transkrypcji.")
           PY
 
+      - name: Route manual microphone button through local Vosk
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          old = """              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (intent?.action == ACTION_STOP) {
+                      stopSelf()
+                      return START_NOT_STICKY
+                  }
+                  triggered.set(false)
+                  running = true
+                  if (model != null && worker == null) startAudioLoop()
+                  return START_STICKY
+              }"""
+          new = """              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (intent?.action == ACTION_STOP) {
+                      stopSelf()
+                      return START_NOT_STICKY
+                  }
+                  if (intent?.action == ACTION_LISTEN_ONCE) {
+                      triggered.set(true)
+                      running = false
+                      try { audioRecord?.stop() } catch (_: Exception) {}
+                      updateNotification("Darek słucha — lokalne rozpoznawanie mowy")
+                      mainHandler.post { waitForWakeRecorderAndStartCommand() }
+                      return START_STICKY
+                  }
+                  triggered.set(false)
+                  running = true
+                  if (model != null && worker == null) startAudioLoop()
+                  return START_STICKY
+              }"""
+          if old not in s: raise SystemExit("Nie znaleziono onStartCommand w WakeWordService")
+          s = s.replace(old, new, 1)
+          old_const = '                  const val ACTION_START = "pl.joda.assistant.START_WAKE"'
+          new_const = old_const + '\n                  const val ACTION_LISTEN_ONCE = "pl.joda.assistant.LISTEN_ONCE"'
+          if old_const not in s: raise SystemExit("Nie znaleziono stałej ACTION_START")
+          s = s.replace(old_const, new_const, 1)
+          p.write_text(s)
+
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          s = s.replace('text = "🎙 Mów do Darka"; setOnClickListener { listen() }',
+                        'text = "🎙 Powiedz polecenie (offline)"; setOnClickListener { listen() }', 1)
+          start = s.find('              private fun listen() {')
+          end = s.find('\n              override fun onRequestPermissionsResult', start)
+          if start < 0 or end < 0: raise SystemExit("Nie znaleziono funkcji listen() w MainActivity")
+          replacement = """              private fun listen() {
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
+                      return
+                  }
+                  try {
+                      startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_LISTEN_ONCE))
+                      addLine("Darek", "Słucham przez własny lokalny mikrofon. Powiedz teraz polecenie.")
+                  } catch (e: Exception) {
+                      addLine("Darek", "Nie udało się uruchomić lokalnego mikrofonu: " + (e.message ?: "sprawdź uprawnienia"))
+                  }
+              }
+"""
+          s = s[:start] + replacement + s[end:]
+          # No longer launch Google's system speech UI or consume its result.
+          s = s.replace('import android.speech.RecognizerIntent\n', '')
+          s = s.replace('import android.speech.SpeechRecognizer\n', '')
+          p.write_text(s)
+          print("Przycisk mikrofonu przekierowany do lokalnego Vosk; usunięto uruchamianie panelu Google.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
