@@ -1931,7 +1931,7 @@ jobs:
                   }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
                   root.addView(row1)
                   val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                  row2.addView(actionButton("⚙  Model lokalny", false) { AlertDialog.Builder(this).setTitle("JODA offline").setMessage("Rozmowa i pamięć lokalna działają na tym urządzeniu.").setPositiveButton("OK", null).show() },
+                  row2.addView(actionButton("⚙  Model lokalny", false) { android.app.AlertDialog.Builder(this).setTitle("JODA offline").setMessage("Rozmowa i pamięć lokalna działają na tym urządzeniu.").setPositiveButton("OK", null).show() },
                       LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
                   row2.addView(actionButton("▤  Pamięć", false) { showMemory() },
                       LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
