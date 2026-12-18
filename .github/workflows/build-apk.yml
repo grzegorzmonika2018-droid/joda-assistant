@@ -1785,6 +1785,167 @@ jobs:
           print("Local learning memory integrated.")
           PY
 
+      - name: Apply premium JODA interface
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          start = s.find("              private fun buildUi() {")
+          end = s.find("\n              private fun keyDialog()", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Nie znaleziono funkcji buildUi")
+          replacement = r'''              private fun buildUi() {
+                  val bg = 0xFF080D18.toInt()
+                  val panel = 0xFF111B2B.toInt()
+                  val cyan = 0xFF61D9E8.toInt()
+                  val white = 0xFFF2F7FC.toInt()
+                  val muted = 0xFF91A4BA.toInt()
+                  fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+                  fun card(color: Int = panel, radius: Int = 22): android.graphics.drawable.GradientDrawable =
+                      android.graphics.drawable.GradientDrawable().apply {
+                          setColor(color); cornerRadius = dp(radius).toFloat()
+                          setStroke(dp(1), 0x263DCAE4)
+                      }
+                  fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
+                      TextView(this).apply {
+                          text = value; textSize = size; setTextColor(color)
+                          if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                      }
+                  fun actionButton(value: String, primary: Boolean = false, onClick: () -> Unit): Button =
+                      Button(this).apply {
+                          text = value; isAllCaps = false; textSize = 14f
+                          setTextColor(if (primary) 0xFF07131C.toInt() else white)
+                          background = card(if (primary) cyan else 0xFF1A2940.toInt(), 16)
+                          setPadding(dp(12), dp(10), dp(12), dp(10))
+                          setOnClickListener { onClick() }
+                      }
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(20), dp(18), dp(20), dp(16))
+                      setBackgroundColor(bg)
+                  }
+                  val header = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                  }
+                  val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  brand.addView(text("J O D A", 25f, cyan, true))
+                  brand.addView(text("TWÓJ OSOBISTY ASYSTENT", 10f, muted, true))
+                  header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+                  header.addView(text("●  PRIVATE AI", 11f, cyan, true))
+                  root.addView(header)
+                  val status = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(16), dp(13), dp(16), dp(13))
+                      background = card()
+                  }
+                  status.addView(text("SYSTEM JODY", 10f, muted, true))
+                  status.addView(text("Gotowa do rozmowy", 17f, white, true).apply { setPadding(0, dp(4), 0, 0) })
+                  status.addView(text("Tryb lokalny • polski • prywatnie na tym urządzeniu", 11f, muted))
+                  val statusParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) }
+                  root.addView(status, statusParams)
+
+                  val hero = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER
+                      setPadding(dp(12), dp(22), dp(12), dp(18))
+                  }
+                  val orb = TextView(this).apply {
+                      text = "J"
+                      textSize = 42f
+                      gravity = Gravity.CENTER
+                      setTextColor(0xFF06131D.toInt())
+                      typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+                      background = android.graphics.drawable.GradientDrawable(
+                          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                          intArrayOf(0xFF8BF0F0.toInt(), 0xFF43AFCB.toInt(), 0xFF3877B9.toInt())
+                      ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
+                      elevation = dp(12).toFloat()
+                  }
+                  hero.addView(orb, LinearLayout.LayoutParams(dp(112), dp(112)))
+                  hero.addView(text("Powiedz „Joda”", 19f, white, true).apply {
+                      gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
+                  })
+                  hero.addView(text("lub dotknij przycisku, aby wydać polecenie", 12f, muted).apply { gravity = Gravity.CENTER })
+                  val speak = actionButton("🎙   MÓW DO JODY", true) { listen() }
+                  val speakParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(16) }
+                  hero.addView(speak, speakParams)
+                  root.addView(hero)
+
+                  val chatTitle = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                      addView(text("ROZMOWA", 11f, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
+                      addView(text("HISTORIA LOKALNA", 9f, cyan, true))
+                  }
+                  root.addView(chatTitle)
+                  transcript = TextView(this).apply {
+                      textSize = 14f; setTextColor(white); setPadding(dp(14), dp(14), dp(14), dp(14))
+                  }
+                  val scroll = ScrollView(this).apply {
+                      isFillViewport = true
+                      background = card(0xFF0D1624.toInt(), 18)
+                      addView(transcript)
+                  }
+                  root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+                      topMargin = dp(9); bottomMargin = dp(12); height = 0
+                  })
+
+                  val composer = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(8), dp(4), dp(8), dp(4)); background = card(0xFF111B2B.toInt(), 18)
+                  }
+                  input = EditText(this).apply {
+                      hint = "Napisz do JODY…"; textSize = 14f
+                      setTextColor(white); setHintTextColor(muted)
+                      setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                      maxLines = 3; setPadding(dp(8), dp(8), dp(8), dp(8))
+                  }
+                  send = Button(this).apply {
+                      text = "Wyślij"; isAllCaps = false; textSize = 13f
+                      setTextColor(0xFF06131D.toInt()); background = card(cyan, 14)
+                      setOnClickListener {
+                          val msg = input.text.toString().trim()
+                          if (msg.isNotEmpty()) { input.setText(""); askAi(msg) }
+                      }
+                  }
+                  composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+                  composer.addView(send, LinearLayout.LayoutParams(dp(82), dp(46)))
+                  root.addView(composer)
+
+                  val toolsTitle = text("SZYBKIE FUNKCJE", 10f, muted, true).apply {
+                      setPadding(dp(2), dp(16), 0, dp(8))
+                  }
+                  root.addView(toolsTitle)
+                  val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  row1.addView(actionButton("▶  Nasłuchuj", false) { ensureWakePermissionsAndStart() },
+                      LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+                  row1.addView(actionButton("■  Zatrzymaj", false) {
+                      stopService(Intent(this@MainActivity, WakeWordService::class.java))
+                      addLine("JODA", "Nasłuchiwanie wyłączone.")
+                  }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+                  root.addView(row1)
+                  val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  row2.addView(actionButton("⚙  Ustawienia AI", false) { keyDialog() },
+                      LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(6) })
+                  row2.addView(actionButton("▤  Pamięć", false) { showMemory() },
+                      LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(6) })
+                  val row2Params = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) }
+                  root.addView(row2, row2Params)
+                  root.addView(actionButton("＋  Zapisz notatkę", false) { saveNote() },
+                      LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
+                  root.addView(text("JODA  •  TWOJE DANE POZOSTAJĄ NA URZĄDZENIU", 9f, muted, true).apply {
+                      gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0)
+                  })
+                  setContentView(root)
+              }
+          '''
+          s = s[:start] + replacement + s[end:]
+          p.write_text(s)
+          print("Applied premium JODA dark interface.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
