@@ -1522,6 +1522,73 @@ jobs:
           }
           KOTLIN
 
+      - name: Make JODA fully local in chat UI and restore Polish branding
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          start = s.find("private fun askAi(message: String)")
+          end = s.find("private fun ensureWakePermissionsAndStart()", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Nie znaleziono granic funkcji askAi — przerwano bez zmian")
+          replacement = '''private fun askAi(message: String) {
+                  addLine("TY", message)
+                  val local = DarekCore(this).handleLocalCommand(message)
+                  if (local != null) {
+                      addLine("Joda", local)
+                      speak(local)
+                      return
+                  }
+                  send.isEnabled = false
+                  send.text = "Joda myśli…"
+                  executor.execute {
+                      try {
+                          val answer = DarekLocalAI.answer(this, message)
+                          runOnUiThread {
+                              addLine("Joda", answer)
+                              speak(answer)
+                              send.isEnabled = true
+                              send.text = "Wyślij do AI"
+                          }
+                      } catch (e: Exception) {
+                          runOnUiThread {
+                              val detail = e.message ?: "Nieznany błąd lokalnego modelu"
+                              addLine("Joda", detail)
+                              speak(detail)
+                              send.isEnabled = true
+                              send.text = "Wyślij do AI"
+                          }
+                      }
+                  }
+              }
+
+              '''
+          s = s[:start] + replacement + s[end:]
+          # Visible interface copy only; internal class names stay stable.
+          replacements = {
+              "D A R E K\\nTwój prywatny asystent AI": "J O D A\\nTwój prywatny asystent AI",
+              "Darek": "Joda",
+              "Darka": "Jody",
+              "Darkowi": "Jodzie",
+              "Darkiem": "Jodą",
+              "hasła „Darek”": "hasła „Joda”",
+              "„Darek”": "„Joda”",
+              "darka": "jody"
+          }
+          for old, new in replacements.items():
+              s = s.replace(old, new)
+          p.write_text(s)
+          print("Interfejs czatu korzysta wyłącznie z lokalnego Qwen3; usunięto wywołania Gemini z aktywnej ścieżki rozmowy.")
+          PY
+
+          # Nie zostawiamy aktywnego zewnętrznego endpointu Gemini w źródłach aplikacji.
+          if grep -R -n -E 'generativelanguage.googleapis.com|gemini-3\\.5-flash' "$PROJECT_DIR/app/src/main"; then
+            echo "ERROR: znaleziono aktywne odwołanie do Gemini"
+            exit 1
+          fi
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
