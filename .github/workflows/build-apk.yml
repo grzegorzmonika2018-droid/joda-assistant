@@ -1730,8 +1730,9 @@ jobs:
                   r'\1              private val appContext = context.applicationContext\n',
                   s, count=1
               )
-              needle = '              fun handleLocalCommand(message: String): String? {\n'
-              if needle not in s: raise SystemExit("Nie znaleziono funkcji obsługi poleceń")
+              match = re.search(r'(fun handleLocalCommand\(message: String\): String\? \{\s*\n)', s)
+              if not match: raise SystemExit("Nie znaleziono funkcji obsługi poleceń")
+              needle = match.group(1)
               s = s.replace(needle, needle + '''                  val taught = message.trim()
                   if (taught.startsWith("poprawka:", ignoreCase = true) ||
                       taught.startsWith("naucz się ", ignoreCase = true) ||
