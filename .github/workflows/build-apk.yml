@@ -1222,6 +1222,7 @@ jobs:
           def diagnostic(match):
               i = match.group(1)
               return "\n".join([
+                  i + 'val spoken = command.toString().trim().ifBlank { lastPartial.trim() }',
                   i + 'if (spoken.isBlank()) {',
                   i + '    Log.w("DarekWake", "Brak transkrypcji. peakRms=" + peakRms + ", heardSpeech=" + heardSpeech + ", recorderState=" + (recorder?.state ?: -1) + ", recordingState=" + (recorder?.recordingState ?: -1))',
                   i + '    if (heardSpeech) speakInBackground("Mikrofon odbiera dźwięk, ale nie rozpoznaję słów. Powiedz krótkie polecenie.")',
