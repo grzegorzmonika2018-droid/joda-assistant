@@ -1202,6 +1202,51 @@ jobs:
           print("Poprawiono przekazanie mikrofonu i przechwytywanie częściowej transkrypcji.")
           PY
 
+      - name: Keep microphone capture alive and resume wake word
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          # Samsung devices may expose the raw microphone more reliably through MIC.
+          s = s.replace("MediaRecorder.AudioSource.VOICE_RECOGNITION", "MediaRecorder.AudioSource.MIC")
+          # Log input level periodically so the next diagnosis can distinguish silent input from Vosk mismatch.
+          anchor = "                          while (running && !Thread.currentThread().isInterrupted) {\n                              val count = recorder.read(buffer, 0, buffer.size)\n                              if (count > 0) {"
+          replacement = """                          var lastLevelLog = 0L
+                          while (running && !Thread.currentThread().isInterrupted) {
+                              val count = recorder.read(buffer, 0, buffer.size)
+                              if (count > 0) {
+                                  val nowLevel = android.os.SystemClock.elapsedRealtime()
+                                  if (nowLevel - lastLevelLog >= 2500) {
+                                      var energy = 0.0
+                                      for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()
+                                      val rms = kotlin.math.sqrt(energy / count)
+                                      Log.d("DarekWake", "Wake microphone RMS=" + rms + ", recorderState=" + recorder.state + ", recordingState=" + recorder.recordingState)
+                                      lastLevelLog = nowLevel
+                                  }"""
+          if anchor not in s:
+              raise SystemExit("Nie znaleziono pętli mikrofonu — przerwano poprawkę")
+          s = s.replace(anchor, replacement, 1)
+          # Command capture must always release its busy flag and restart the wake-word loop.
+          anchor2 = """                          try { commandRecognizer?.close() } catch (_: Exception) {}
+                      }
+                  }, "Darek-Offline-Command").start()"""
+          replacement2 = """                          try { commandRecognizer?.close() } catch (_: Exception) {}
+                          mainHandler.postDelayed({
+                              triggered.set(false)
+                              running = true
+                              if (model != null && worker == null) startAudioLoop()
+                          }, 1200)
+                      }
+                  }, "Darek-Offline-Command").start()"""
+          if anchor2 not in s:
+              raise SystemExit("Nie znaleziono końca rozpoznawania polecenia — przerwano poprawkę")
+          s = s.replace(anchor2, replacement2, 1)
+          p.write_text(s)
+          print("Mikrofon przełączony na MIC; dodano pomiar poziomu dźwięku i automatyczny powrót do nasłuchu.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
