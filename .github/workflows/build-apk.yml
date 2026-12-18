@@ -63,6 +63,26 @@ jobs:
           test -f "$PROJECT_DIR/app/build.gradle.kts"
           # LiteRT-LM 0.18.0 is built with Kotlin metadata 2.4.0.
           find "$PROJECT_DIR" -type f \( -name "*.gradle" -o -name "*.gradle.kts" \) -exec sed -i "s/2.0.21/2.4.0/g" {} +
+          # Override the old AGP-bundled D8 with a Java 25 bytecode-capable R8/D8.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "settings.gradle.kts"
+          s = p.read_text()
+          block = """pluginManagement {
+              buildscript {
+                  repositories { google(); mavenCentral() }
+                  dependencies { classpath("com.android.tools:r8:9.10.1") }
+              }
+          }
+          """
+          if "com.android.tools:r8:9.10.1" not in s:
+              if s.lstrip().startswith("pluginManagement {"):
+                  s = s.replace("pluginManagement {", block.rstrip()[:-1] + "\\n", 1)
+              else:
+                  s = block + "\\n" + s
+              p.write_text(s)
+          PY
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Download offline Polish wake-word model
