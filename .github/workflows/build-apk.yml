@@ -453,7 +453,7 @@ jobs:
           }
           KOTLIN
 
-      - name: Add Gemini AI chat to Darek
+      - name: Create Darek Android UI and local voice interface
         run: |
           cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/MainActivity.kt" <<'KOTLIN'
           package pl.joda.assistant
@@ -978,7 +978,8 @@ jobs:
                   send.text = "Darek myśli lokalnie…"
                   executor.execute {
                       try {
-                          val answer = DarekLocalAI.answer(this, message)
+                          val core = DarekCore(this)
+                          val answer = core.handleLocalCommand(message) ?: DarekLocalAI.answer(this, message)
                           runOnUiThread {
                               addLine("Darek", answer)
                               speak(answer)
@@ -999,6 +1000,40 @@ jobs:
 
           '''
           s = s[:start] + replacement + s[end:]
+          p.write_text(s)
+
+          # Remove the obsolete Gemini key dialog and all unused cloud API imports.
+          s = p.read_text()
+          if "              private fun keyDialog() {" in s:
+              start = s.index("              private fun keyDialog() {")
+              end = s.index("              private fun askAi(message: String) {", start)
+              s = s[:start] + s[end:]
+          for line in [
+              "          import android.app.AlertDialog\n",
+              "          import org.json.JSONArray\n",
+              "          import org.json.JSONObject\n",
+              "          import java.net.HttpURLConnection\n",
+              "          import java.net.URL\n",
+          ]:
+              s = s.replace(line, "")
+
+          # Route all typed and saved notes through the same persistent DarekCore memory.
+          start = s.index("              private fun saveNote() {")
+          end = s.index("              override fun onDestroy()", start)
+          memory_methods = """              private fun saveNote() {
+                  val note = input.text.toString().trim()
+                  if (note.isEmpty()) { Toast.makeText(this, "Najpierw wpisz notatkę.", Toast.LENGTH_SHORT).show(); return }
+                  val result = DarekCore(this).handleLocalCommand("zapamiętaj " + note)
+                      ?: "Nie udało się zapisać notatki."
+                  input.setText(""); addLine("Darek", result); speak(result)
+              }
+              private fun showMemory() {
+                  val result = DarekCore(this).handleLocalCommand("pokaż pamięć")
+                      ?: "Nie udało się odczytać pamięci."
+                  addLine("PAMIĘĆ", result)
+              }
+          """
+          s = s[:start] + memory_methods + s[end:]
           p.write_text(s)
           PY
 
