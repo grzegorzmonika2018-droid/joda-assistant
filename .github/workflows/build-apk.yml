@@ -197,6 +197,14 @@ jobs:
                       stopSelf()
                       return START_NOT_STICKY
                   }
+                  if (intent?.action == ACTION_LISTEN_ONCE) {
+                      triggered.set(true)
+                      running = false
+                      try { audioRecord?.stop() } catch (_: Exception) {}
+                      updateNotification("Darek słucha — lokalne rozpoznawanie mowy")
+                      mainHandler.post { waitForWakeRecorderAndStartCommand() }
+                      return START_STICKY
+                  }
                   triggered.set(false)
                   running = true
                   if (model != null && worker == null) startAudioLoop()
@@ -435,6 +443,7 @@ jobs:
               companion object {
                   private const val WAKE_WORD_GRAMMAR = """["darek", "hej darek", "halo darek", "[unk]"]"""
                   const val ACTION_START = "pl.joda.assistant.START_WAKE"
+                  const val ACTION_LISTEN_ONCE = "pl.joda.assistant.LISTEN_ONCE"
                   const val ACTION_STOP = "pl.joda.assistant.STOP_WAKE"
                   const val ACTION_WAKE = "pl.joda.assistant.WAKE_DETECTED"
                   private const val CHANNEL_ID = "darek_wake"
@@ -512,7 +521,7 @@ jobs:
                   val scroll = ScrollView(this).apply { addView(transcript) }
                   input = EditText(this).apply { hint = "Napisz do Darka…"; setTextColor(-1); setHintTextColor(0xFF91A4B8.toInt()) }
                   send = Button(this).apply { text = "Wyślij do AI"; setOnClickListener { val msg = input.text.toString().trim(); if (msg.isNotEmpty()) { input.setText(""); askAi(msg) } } }
-                  val mic = Button(this).apply { text = "🎙 Mów do Darka"; setOnClickListener { listen() } }
+                  val mic = Button(this).apply { text = "🎙 Powiedz polecenie (offline)"; setOnClickListener { listen() } }
                   val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }
                   val wake = Button(this).apply { text = "Włącz nasłuchiwanie „Darek”"; setOnClickListener { ensureWakePermissionsAndStart() } }
                   val stop = Button(this).apply { text = "Wyłącz nasłuchiwanie"; setOnClickListener { stopService(Intent(this@MainActivity, WakeWordService::class.java)); addLine("Darek", "Nasłuchiwanie wyłączone.") } }
@@ -636,13 +645,16 @@ jobs:
 
               private fun addLine(who: String, text: String) { transcript.append("\n" + who + ": " + text + "\n") }
               private fun listen() {
-                  if (!SpeechRecognizer.isRecognitionAvailable(this)) { Toast.makeText(this, "Rozpoznawanie mowy niedostępne.", Toast.LENGTH_LONG).show(); return }
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio); return }
-                  val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                      putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                      putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
+                      return
                   }
-                  try { startActivityForResult(i, requestSpeech) } catch (_: Exception) { Toast.makeText(this, "Nie udało się uruchomić mikrofonu.", Toast.LENGTH_LONG).show() }
+                  try {
+                      startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_LISTEN_ONCE))
+                      addLine("Darek", "Słucham przez własny lokalny mikrofon. Powiedz teraz polecenie.")
+                  } catch (e: Exception) {
+                      addLine("Darek", "Nie udało się uruchomić lokalnego mikrofonu: " + (e.message ?: "sprawdź uprawnienia"))
+                  }
               }
 
               override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -1164,77 +1176,6 @@ jobs:
           s = s.replace(old_tail, new_tail, 1)
           p.write_text(s)
           print("Poprawiono przekazanie mikrofonu i przechwytywanie częściowej transkrypcji.")
-          PY
-
-      - name: Route manual microphone button through local Vosk
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
-          s = p.read_text()
-          old = """              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  if (intent?.action == ACTION_STOP) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-                  triggered.set(false)
-                  running = true
-                  if (model != null && worker == null) startAudioLoop()
-                  return START_STICKY
-              }"""
-          new = """              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-                  if (intent?.action == ACTION_STOP) {
-                      stopSelf()
-                      return START_NOT_STICKY
-                  }
-                  if (intent?.action == ACTION_LISTEN_ONCE) {
-                      triggered.set(true)
-                      running = false
-                      try { audioRecord?.stop() } catch (_: Exception) {}
-                      updateNotification("Darek słucha — lokalne rozpoznawanie mowy")
-                      mainHandler.post { waitForWakeRecorderAndStartCommand() }
-                      return START_STICKY
-                  }
-                  triggered.set(false)
-                  running = true
-                  if (model != null && worker == null) startAudioLoop()
-                  return START_STICKY
-              }"""
-          if old not in s: raise SystemExit("Nie znaleziono onStartCommand w WakeWordService")
-          s = s.replace(old, new, 1)
-          old_const = '                  const val ACTION_START = "pl.joda.assistant.START_WAKE"'
-          new_const = old_const + '\n                  const val ACTION_LISTEN_ONCE = "pl.joda.assistant.LISTEN_ONCE"'
-          if old_const not in s: raise SystemExit("Nie znaleziono stałej ACTION_START")
-          s = s.replace(old_const, new_const, 1)
-          p.write_text(s)
-
-          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
-          s = p.read_text()
-          s = s.replace('text = "🎙 Mów do Darka"; setOnClickListener { listen() }',
-                        'text = "🎙 Powiedz polecenie (offline)"; setOnClickListener { listen() }', 1)
-          start = s.find('              private fun listen() {')
-          end = s.indexOf('              override fun onRequestPermissionsResult', start)
-          if start < 0 or end < 0: raise SystemExit("Nie znaleziono funkcji listen() w MainActivity")
-          replacement = """              private fun listen() {
-                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
-                      return
-                  }
-                  try {
-                      startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_LISTEN_ONCE))
-                      addLine("Darek", "Słucham przez własny lokalny mikrofon. Powiedz teraz polecenie.")
-                  } catch (e: Exception) {
-                      addLine("Darek", "Nie udało się uruchomić lokalnego mikrofonu: " + (e.message ?: "sprawdź uprawnienia"))
-                  }
-              }
-"""
-          s = s[:start] + replacement + s[end:]
-          # No longer launch Google's system speech UI or consume its result.
-          s = s.replace('import android.speech.RecognizerIntent\n', '')
-          s = s.replace('import android.speech.SpeechRecognizer\n', '')
-          p.write_text(s)
-          print("Przycisk mikrofonu przekierowany do lokalnego Vosk; usunięto uruchamianie panelu Google.")
           PY
 
       - name: Build debug APK
