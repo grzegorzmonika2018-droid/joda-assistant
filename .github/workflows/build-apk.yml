@@ -1334,21 +1334,26 @@ jobs:
               'updateNotification("Darek słucha polecenia — rozpoznawanie offline")\n                  notifyUi("Mikrofon aktywny. Mów teraz — rozpoznaję lokalnie.")',
               1
           )
-          # Avoid fragile multiline regex: modify the two exact Kotlin statements.
-          blank_line = 'if (spoken.isBlank()) speakInBackground("Nie usłyszałem polecenia. Powiedz jeszcze raz Darek.")'
-          answer_line = 'else answerInBackground(spoken)'
-          if blank_line not in s or answer_line not in s:
-              raise SystemExit("Nie znaleziono dokładnych instrukcji obsługi rozpoznanego polecenia")
-          s = s.replace(
-              blank_line,
-              'if (spoken.isBlank()) {\n                          notifyUi("Nie udało się rozpoznać słów. Spróbuj ponownie.")\n                          speakInBackground("Nie usłyszałem polecenia. Spróbuj ponownie.")\n                      }',
-              1
-          )
-          s = s.replace(
-              answer_line,
-              'else {\n                          notifyUi("Rozpoznano: " + spoken)\n                          answerInBackground(spoken)\n                      }',
-              1
-          )
+          # Locate the spoken-result branch by its stable Kotlin tokens, ignoring indentation.
+          lines = s.splitlines()
+          spoken_idx = next((i for i, line in enumerate(lines) if "val spoken = command.toString()" in line), -1)
+          if spoken_idx < 0:
+              raise SystemExit("Nie znaleziono deklaracji rozpoznanego polecenia")
+          blank_idx = next((i for i in range(spoken_idx + 1, min(spoken_idx + 5, len(lines))) if "if (spoken.isBlank())" in lines[i]), -1)
+          answer_idx = next((i for i in range(blank_idx + 1, min(blank_idx + 4, len(lines))) if "else answerInBackground(spoken)" in lines[i]), -1) if blank_idx >= 0 else -1
+          if blank_idx < 0 or answer_idx < 0:
+              raise SystemExit("Nie znaleziono gałęzi obsługi rozpoznanego polecenia")
+          indent = lines[blank_idx][:len(lines[blank_idx]) - len(lines[blank_idx].lstrip())]
+          lines[blank_idx:answer_idx + 1] = [
+              indent + "if (spoken.isBlank()) {",
+              indent + '    notifyUi("Nie udało się rozpoznać słów. Spróbuj ponownie.")',
+              indent + '    speakInBackground("Nie usłyszałem polecenia. Spróbuj ponownie.")',
+              indent + "} else {",
+              indent + '    notifyUi("Rozpoznano: " + spoken)',
+              indent + "    answerInBackground(spoken)",
+              indent + "}"
+          ]
+          s = "\n".join(lines) + "\n"
           s = s.replace(
               'Log.e("DarekWake", "Offline command recognition failed", e)',
               'Log.e("DarekWake", "Offline command recognition failed", e)\n                          notifyUi("Błąd rozpoznawania: " + (e.message ?: "nieznany błąd"))',
