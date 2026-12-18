@@ -1002,7 +1002,8 @@ jobs:
           s = p.read_text()
           if "private fun keyDialog() {" in s:
               start = s.index("private fun keyDialog() {")
-              end = s.index("private fun askAi(message: String) {", start)
+              # Keep the new offline-model download function inserted immediately before askAi.
+              end = s.index("private fun downloadLocalModel() {", start)
               s = s[:start] + s[end:]
           for line in [
               "import android.app.AlertDialog\n",
