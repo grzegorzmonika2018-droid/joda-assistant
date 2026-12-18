@@ -1202,49 +1202,48 @@ jobs:
           print("Poprawiono przekazanie mikrofonu i przechwytywanie częściowej transkrypcji.")
           PY
 
-      - name: Keep microphone capture alive and resume wake word
+      - name: Diagnose continuous microphone input on Samsung
         run: |
           python3 - <<'PY'
-          import os
+          import os, re
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
-          # Samsung devices may expose the raw microphone more reliably through MIC.
+          # Use the raw microphone input source on Samsung devices.
           s = s.replace("MediaRecorder.AudioSource.VOICE_RECOGNITION", "MediaRecorder.AudioSource.MIC")
-          # Log input level periodically so the next diagnosis can distinguish silent input from Vosk mismatch.
-          anchor = "                          while (running && !Thread.currentThread().isInterrupted) {\n                              val count = recorder.read(buffer, 0, buffer.size)\n                              if (count > 0) {"
-          replacement = """                          var lastLevelLog = 0L
-                          while (running && !Thread.currentThread().isInterrupted) {
-                              val count = recorder.read(buffer, 0, buffer.size)
-                              if (count > 0) {
-                                  val nowLevel = android.os.SystemClock.elapsedRealtime()
-                                  if (nowLevel - lastLevelLog >= 2500) {
-                                      var energy = 0.0
-                                      for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()
-                                      val rms = kotlin.math.sqrt(energy / count)
-                                      Log.d("DarekWake", "Wake microphone RMS=" + rms + ", recorderState=" + recorder.state + ", recordingState=" + recorder.recordingState)
-                                      lastLevelLog = nowLevel
-                                  }"""
-          if anchor not in s:
-              raise SystemExit("Nie znaleziono pętli mikrofonu — przerwano poprawkę")
-          s = s.replace(anchor, replacement, 1)
-          # Command capture must always release its busy flag and restart the wake-word loop.
-          anchor2 = """                          try { commandRecognizer?.close() } catch (_: Exception) {}
-                      }
-                  }, "Darek-Offline-Command").start()"""
-          replacement2 = """                          try { commandRecognizer?.close() } catch (_: Exception) {}
-                          mainHandler.postDelayed({
-                              triggered.set(false)
-                              running = true
-                              if (model != null && worker == null) startAudioLoop()
-                          }, 1200)
-                      }
-                  }, "Darek-Offline-Command").start()"""
-          if anchor2 not in s:
-              raise SystemExit("Nie znaleziono końca rozpoznawania polecenia — przerwano poprawkę")
-          s = s.replace(anchor2, replacement2, 1)
+          pattern = re.compile(
+              r'(?m)^([ \\t]*)while \\(running && !Thread\\.currentThread\\(\\)\\.isInterrupted\\) \\{\\r?\\n'
+              r'([ \\t]*)val count = recorder\\.read\\(buffer, 0, buffer\\.size\\)\\r?\\n'
+              r'([ \\t]*)if \\(count > 0\\) \\{'
+          )
+          m = pattern.search(s)
+          if not m:
+              candidates = [line for line in s.splitlines() if "while (running" in line or "recorder.read(buffer" in line]
+              print("Nie znaleziono pętli; znalezione linie:", candidates)
+              raise SystemExit("Przerwano bez zmian: nie rozpoznano struktury pętli mikrofonu")
+          indent, read_indent, if_indent = m.group(1), m.group(2), m.group(3)
+          block = m.group(0)
+          read_line = "val count = recorder.read(buffer, 0, buffer.size)"
+          block = block.replace(
+              read_line,
+              read_line + "\\n" + read_indent + 'if (count < 0) { Log.e("DarekWake", "AudioRecord.read error=" + count); break }',
+              1
+          )
+          instrumentation = "\\n".join([
+              if_indent + '    val nowLevel = android.os.SystemClock.elapsedRealtime()',
+              if_indent + '    if (nowLevel - lastLevelLog >= 2500) {',
+              if_indent + '        var energy = 0.0',
+              if_indent + '        for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()',
+              if_indent + '        val rms = kotlin.math.sqrt(energy / count)',
+              if_indent + '        Log.d("DarekWake", "Wake microphone RMS=" + rms + ", recorderState=" + recorder.state + ", recordingState=" + recorder.recordingState)',
+              if_indent + '        lastLevelLog = nowLevel',
+              if_indent + '    }'
+          ])
+          block = block.replace("if (count > 0) {", "if (count > 0) {\\n" + instrumentation, 1)
+          replacement = indent + "var lastLevelLog = 0L\\n" + block
+          s = s[:m.start()] + replacement + s[m.end():]
           p.write_text(s)
-          print("Mikrofon przełączony na MIC; dodano pomiar poziomu dźwięku i automatyczny powrót do nasłuchu.")
+          print("Dodano odporną na wcięcia diagnostykę RMS i błędów AudioRecord.")
           PY
 
       - name: Build debug APK
