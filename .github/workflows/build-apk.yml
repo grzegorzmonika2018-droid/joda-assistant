@@ -188,7 +188,7 @@ jobs:
                       var recognizer: Recognizer? = null
                       try {
                           val activeModel = model ?: throw IllegalStateException("Model mowy nie jest gotowy")
-                          recognizer = Recognizer(activeModel, 16000.0f) // Bez sztywnej gramatyki: model musi sam rozpoznać imię „Darek”.
+                          recognizer = Recognizer(activeModel, 16000.0f, WAKE_WORD_GRAMMAR) // Ograniczona gramatyka poprawia wykrywanie hasła w hałasie i przy zgaszonym ekranie.
                           val activeRecognizer = recognizer ?: throw IllegalStateException("Recognizer nie został utworzony")
                           val minBuffer = AudioRecord.getMinBufferSize(
                               16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -412,6 +412,7 @@ jobs:
               override fun onBind(intent: Intent?): IBinder? = null
 
               companion object {
+                  private const val WAKE_WORD_GRAMMAR = "[\\\"darek\\\", \\\"hej darek\\\", \\\"halo darek\\\", \\\"[unk]\\\"]"
                   const val ACTION_START = "pl.joda.assistant.START_WAKE"
                   const val ACTION_STOP = "pl.joda.assistant.STOP_WAKE"
                   const val ACTION_WAKE = "pl.joda.assistant.WAKE_DETECTED"
