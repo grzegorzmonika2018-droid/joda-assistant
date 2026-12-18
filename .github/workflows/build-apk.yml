@@ -1214,7 +1214,7 @@ jobs:
           s = s.replace('text = "🎙 Mów do Darka"; setOnClickListener { listen() }',
                         'text = "🎙 Powiedz polecenie (offline)"; setOnClickListener { listen() }', 1)
           start = s.find('              private fun listen() {')
-          end = s.find('\n              override fun onRequestPermissionsResult', start)
+          end = s.indexOf('              override fun onRequestPermissionsResult', start)
           if start < 0 or end < 0: raise SystemExit("Nie znaleziono funkcji listen() w MainActivity")
           replacement = """              private fun listen() {
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
