@@ -1174,6 +1174,25 @@ jobs:
                               command.append(tail)
                           }"""
           s = s.replace(old_tail, new_tail, 1)
+
+          # Rozróżnij brak sygnału z mikrofonu od sygnału, którego Vosk nie zamienił na tekst.
+          heard_anchor = "var heardSpeech = false"
+          if heard_anchor not in s:
+              raise SystemExit("Nie znaleziono flagi wykrywania mowy")
+          s = s.replace(heard_anchor, heard_anchor + "\\n                          var peakRms = 0.0", 1)
+          rms_anchor = "val rms = kotlin.math.sqrt(energy / n)"
+          if rms_anchor not in s:
+              raise SystemExit("Nie znaleziono obliczania poziomu dźwięku")
+          s = s.replace(rms_anchor, rms_anchor + "\\n                              if (rms > peakRms) peakRms = rms", 1)
+          old_feedback = 'if (spoken.isBlank()) speakInBackground("Nie usłyszałem polecenia. Powiedz jeszcze raz Darek.")\\n                          else answerInBackground(spoken)'
+          if old_feedback not in s:
+              raise SystemExit("Nie znaleziono komunikatu o nierozpoznanym poleceniu")
+          new_feedback = """if (spoken.isBlank()) {
+                              Log.w("DarekWake", "Brak transkrypcji. peakRms=" + peakRms + ", heardSpeech=" + heardSpeech + ", recorderState=" + (recorder?.state ?: -1) + ", recordingState=" + (recorder?.recordingState ?: -1))
+                              if (heardSpeech) speakInBackground("Mikrofon odbiera dźwięk, ale nie rozpoznaję słów. Powiedz krótkie polecenie.")
+                              else speakInBackground("Nie odbieram głosu z mikrofonu. Sprawdź dostęp do mikrofonu i spróbuj ponownie.")
+                          } else answerInBackground(spoken)"""
+          s = s.replace(old_feedback, new_feedback, 1)
           p.write_text(s)
           print("Poprawiono przekazanie mikrofonu i przechwytywanie częściowej transkrypcji.")
           PY
