@@ -9,7 +9,8 @@ jobs:
   diagnose:
     runs-on: ubuntu-latest
     steps:
-      - name: Confirm GitHub Actions runner
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Validate build workflow with actionlint
         run: |
-          echo "GitHub Actions runner is available."
-          echo "Commit: ${{ github.sha }}"
+          go run github.com/rhysd/actionlint/cmd/actionlint@latest .github/workflows/build-apk.yml
