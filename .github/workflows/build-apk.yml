@@ -1334,19 +1334,23 @@ jobs:
               'updateNotification("Darek słucha polecenia — rozpoznawanie offline")\n                  notifyUi("Mikrofon aktywny. Mów teraz — rozpoznaję lokalnie.")',
               1
           )
-          old = """val spoken = command.toString().trim().ifBlank { lastPartial.trim() }
-                          if (spoken.isBlank()) speakInBackground("Nie usłyszałem polecenia. Powiedz jeszcze raz Darek.")
-                          else answerInBackground(spoken)"""
-          new = """val spoken = command.toString().trim().ifBlank { lastPartial.trim() }
-                          if (spoken.isBlank()) {
-                              notifyUi("Nie udało się rozpoznać słów. Sprawdź mikrofon i spróbuj ponownie.")
-                              speakInBackground("Nie usłyszałem polecenia. Spróbuj ponownie.")
-                          } else {
-                              notifyUi("Rozpoznano: " + spoken)
-                              answerInBackground(spoken)
-                          }"""
-          if old not in s: raise SystemExit("Nie znaleziono miejsca przekazania rozpoznanego tekstu")
-          s = s.replace(old, new, 1)
+          import re
+          pattern = r'(?m)^(\\s*)val spoken = command\\.toString\\(\\)\\.trim\\(\\)\\.ifBlank \\{ lastPartial\\.trim\\(\\) \\}\\n\\s*if \\(spoken\\.isBlank\\(\\)\\) speakInBackground\\("Nie usłyszałem polecenia\\. Powiedz jeszcze raz Darek\\."\\)\\n\\s*else answerInBackground\\(spoken\\)'
+          def report_match(match):
+              indent = match.group(1)
+              inner = indent + "    "
+              return "\\n".join([
+                  indent + "val spoken = command.toString().trim().ifBlank { lastPartial.trim() }",
+                  indent + "if (spoken.isBlank()) {",
+                  inner + 'notifyUi("Nie udało się rozpoznać słów. Sprawdź mikrofon i spróbuj ponownie.")',
+                  inner + 'speakInBackground("Nie usłyszałem polecenia. Spróbuj ponownie.")',
+                  indent + "} else {",
+                  inner + 'notifyUi("Rozpoznano: " + spoken)',
+                  inner + "answerInBackground(spoken)",
+                  indent + "}"
+              ])
+          s, replacements = re.subn(pattern, report_match, s, count=1)
+          if replacements != 1: raise SystemExit("Nie znaleziono fragmentu rozpoznawania — sprawdź strukturę Kotlin")
           s = s.replace(
               'Log.e("DarekWake", "Offline command recognition failed", e)',
               'Log.e("DarekWake", "Offline command recognition failed", e)\n                          notifyUi("Błąd rozpoznawania: " + (e.message ?: "nieznany błąd"))',
