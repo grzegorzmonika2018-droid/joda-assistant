@@ -1335,7 +1335,7 @@ jobs:
               1
           )
           import re
-          pattern = r'(?m)^(\\s*)val spoken = command\\.toString\\(\\)\\.trim\\(\\)\\.ifBlank \\{ lastPartial\\.trim\\(\\) \\}\\n\\s*if \\(spoken\\.isBlank\\(\\)\\) speakInBackground\\("Nie usłyszałem polecenia\\. Powiedz jeszcze raz Darek\\."\\)\\n\\s*else answerInBackground\\(spoken\\)'
+          pattern = r'(?m)^(\s*)val spoken = command\.toString\(\)\.trim\(\)\.ifBlank \{ lastPartial\.trim\(\) \}\n\s*if \(spoken\.isBlank\(\)\) speakInBackground\("Nie usłyszałem polecenia\. Powiedz jeszcze raz Darek\."\)\n\s*else answerInBackground\(spoken\)'
           def report_match(match):
               indent = match.group(1)
               inner = indent + "    "
