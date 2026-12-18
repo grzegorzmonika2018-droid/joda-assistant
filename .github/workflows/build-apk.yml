@@ -1335,26 +1335,24 @@ jobs:
               'updateNotification("Darek słucha polecenia — rozpoznawanie offline")\n                  notifyUi("Mikrofon aktywny. Mów teraz — rozpoznaję lokalnie.")',
               1
           )
-          # Locate the spoken-result branch by its stable Kotlin tokens, ignoring indentation.
+          # The preceding microphone-diagnostics step already creates the spoken-result branch.
+          # Add UI feedback without assuming the branch's exact layout or indentation.
           lines = s.splitlines()
-          spoken_idx = next((i for i, line in enumerate(lines) if "val spoken = command.toString()" in line), -1)
-          if spoken_idx < 0:
-              raise SystemExit("Nie znaleziono deklaracji rozpoznanego polecenia")
-          blank_idx = next((i for i in range(spoken_idx + 1, min(spoken_idx + 5, len(lines))) if "if (spoken.isBlank())" in lines[i]), -1)
-          answer_idx = next((i for i in range(blank_idx + 1, min(blank_idx + 4, len(lines))) if "else answerInBackground(spoken)" in lines[i]), -1) if blank_idx >= 0 else -1
+          blank_idx = next((i for i, line in enumerate(lines) if "if (spoken.isBlank()) {" in line), -1)
+          answer_idx = next((i for i, line in enumerate(lines) if "else answerInBackground(spoken)" in line), -1)
           if blank_idx < 0 or answer_idx < 0:
-              raise SystemExit("Nie znaleziono gałęzi obsługi rozpoznanego polecenia")
+              raise SystemExit("Nie znaleziono istniejącej gałęzi rozpoznawania mowy")
           indent = lines[blank_idx][:len(lines[blank_idx]) - len(lines[blank_idx].lstrip())]
-          lines[blank_idx:answer_idx + 1] = [
-              indent + "if (spoken.isBlank()) {",
-              indent + '    notifyUi("Nie udało się rozpoznać słów. Spróbuj ponownie.")',
-              indent + '    speakInBackground("Nie usłyszałem polecenia. Spróbuj ponownie.")',
-              indent + "} else {",
-              indent + '    notifyUi("Rozpoznano: " + spoken)',
-              indent + "    answerInBackground(spoken)",
-              indent + "}"
+          lines.insert(blank_idx + 1, indent + '    notifyUi("Nie udało się rozpoznać słów. Spróbuj ponownie.")')
+          answer_idx += 1
+          answer_indent = lines[answer_idx][:len(lines[answer_idx]) - len(lines[answer_idx].lstrip())]
+          lines[answer_idx:answer_idx + 1] = [
+              answer_indent + "else {",
+              answer_indent + '    notifyUi("Rozpoznano: " + spoken)',
+              answer_indent + "    answerInBackground(spoken)",
+              answer_indent + "}"
           ]
-          s = "\n".join(lines) + "\n"
+          s = "\\n".join(lines) + "\\n"
           s = s.replace(
               'Log.e("DarekWake", "Offline command recognition failed", e)',
               'Log.e("DarekWake", "Offline command recognition failed", e)\n                          notifyUi("Błąd rozpoznawania: " + (e.message ?: "nieznany błąd"))',
