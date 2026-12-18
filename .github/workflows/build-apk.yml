@@ -1205,45 +1205,37 @@ jobs:
       - name: Diagnose continuous microphone input on Samsung
         run: |
           python3 - <<'PY'
-          import os, re
+          import os
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
-          # Use the raw microphone input source on Samsung devices.
           s = s.replace("MediaRecorder.AudioSource.VOICE_RECOGNITION", "MediaRecorder.AudioSource.MIC")
-          pattern = re.compile(
-              r'(?m)^([ \\t]*)while \\(running && !Thread\\.currentThread\\(\\)\\.isInterrupted\\) \\{\\r?\\n'
-              r'([ \\t]*)val count = recorder\\.read\\(buffer, 0, buffer\\.size\\)\\r?\\n'
-              r'([ \\t]*)if \\(count > 0\\) \\{'
-          )
-          m = pattern.search(s)
-          if not m:
-              candidates = [line for line in s.splitlines() if "while (running" in line or "recorder.read(buffer" in line]
-              print("Nie znaleziono pętli; znalezione linie:", candidates)
-              raise SystemExit("Przerwano bez zmian: nie rozpoznano struktury pętli mikrofonu")
-          indent, read_indent, if_indent = m.group(1), m.group(2), m.group(3)
-          block = m.group(0)
-          read_line = "val count = recorder.read(buffer, 0, buffer.size)"
-          block = block.replace(
-              read_line,
-              read_line + "\\n" + read_indent + 'if (count < 0) { Log.e("DarekWake", "AudioRecord.read error=" + count); break }',
-              1
-          )
-          instrumentation = "\\n".join([
-              if_indent + '    val nowLevel = android.os.SystemClock.elapsedRealtime()',
-              if_indent + '    if (nowLevel - lastLevelLog >= 2500) {',
-              if_indent + '        var energy = 0.0',
-              if_indent + '        for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()',
-              if_indent + '        val rms = kotlin.math.sqrt(energy / count)',
-              if_indent + '        Log.d("DarekWake", "Wake microphone RMS=" + rms + ", recorderState=" + recorder.state + ", recordingState=" + recorder.recordingState)',
-              if_indent + '        lastLevelLog = nowLevel',
-              if_indent + '    }'
-          ])
-          block = block.replace("if (count > 0) {", "if (count > 0) {\\n" + instrumentation, 1)
-          replacement = indent + "var lastLevelLog = 0L\\n" + block
-          s = s[:m.start()] + replacement + s[m.end():]
-          p.write_text(s)
-          print("Dodano odporną na wcięcia diagnostykę RMS i błędów AudioRecord.")
+          lines = s.splitlines()
+          wi = next((i for i,line in enumerate(lines) if "while (running && !Thread.currentThread().isInterrupted)" in line), None)
+          if wi is None:
+              raise SystemExit("Nie znaleziono pętli nasłuchu")
+          ci = next((i for i in range(wi+1, min(wi+8,len(lines))) if "recorder.read(buffer, 0, buffer.size)" in lines[i]), None)
+          if ci is None:
+              raise SystemExit("Nie znaleziono odczytu bufora w pętli nasłuchu")
+          indent = lines[wi][:len(lines[wi])-len(lines[wi].lstrip())]
+          read_indent = lines[ci][:len(lines[ci])-len(lines[ci].lstrip())]
+          lines.insert(wi, indent + "var lastLevelLog = 0L")
+          ci += 1
+          # Insert immediately after the recorder read, regardless of spacing or the following branch.
+          lines[ci+1:ci+1] = [
+              read_indent + 'if (count < 0) { Log.e("DarekWake", "AudioRecord.read error=" + count); break }',
+              read_indent + 'if (count > 0) {',
+              read_indent + '    val nowLevel = android.os.SystemClock.elapsedRealtime()',
+              read_indent + '    if (nowLevel - lastLevelLog >= 2500) {',
+              read_indent + '        var energy = 0.0',
+              read_indent + '        for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()',
+              read_indent + '        Log.d("DarekWake", "Wake microphone RMS=" + kotlin.math.sqrt(energy / count))',
+              read_indent + '        lastLevelLog = nowLevel',
+              read_indent + '    }',
+              read_indent + '}'
+          ]
+          p.write_text("\n".join(lines) + "\n")
+          print("Dodano pomiar sygnału do pierwszej pętli nasłuchu; używane źródło MIC.")
           PY
 
       - name: Build debug APK
