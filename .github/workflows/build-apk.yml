@@ -1808,9 +1808,12 @@ jobs:
                   val muted = 0xFF91A4BA.toInt()
                   fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
                   fun card(color: Int = panel, radius: Int = 22): android.graphics.drawable.GradientDrawable =
-                      android.graphics.drawable.GradientDrawable().apply {
-                          setColor(color); cornerRadius = dp(radius).toFloat()
-                          setStroke(dp(1), 0x263DCAE4)
+                      android.graphics.drawable.GradientDrawable(
+                          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                          intArrayOf(color, 0xFF0B1423.toInt())
+                      ).apply {
+                          cornerRadius = dp(radius).toFloat()
+                          setStroke(dp(1), 0x6651C9E4)
                       }
                   fun text(value: String, size: Float, color: Int, bold: Boolean = false): TextView =
                       TextView(this).apply {
@@ -1828,7 +1831,10 @@ jobs:
                   val root = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       setPadding(dp(20), dp(18), dp(20), dp(16))
-                      setBackgroundColor(bg)
+                      background = android.graphics.drawable.GradientDrawable(
+                          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                          intArrayOf(0xFF101D32.toInt(), 0xFF070B14.toInt(), 0xFF091827.toInt())
+                      )
                   }
                   val header = LinearLayout(this).apply {
                       orientation = LinearLayout.HORIZONTAL
@@ -1836,20 +1842,35 @@ jobs:
                   }
                   val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
                   brand.addView(text("J O D A", 25f, cyan, true))
-                  brand.addView(text("TWÓJ OSOBISTY ASYSTENT", 10f, muted, true))
+                  brand.addView(text("PERSONAL NEURAL INTERFACE", 9f, muted, true))
                   header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
-                  header.addView(text("◉  NEURAL CORE", 11f, cyan, true))
+                  header.addView(text("◉  J / CORE  2.0", 11f, cyan, true))
                   root.addView(header)
                   val status = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
                       setPadding(dp(16), dp(13), dp(16), dp(13))
                       background = card()
                   }
-                  status.addView(text("SYSTEM JODY", 10f, muted, true))
+                  status.addView(text("SYSTEM STATUS  /  001", 10f, muted, true))
                   status.addView(text("Gotowa do rozmowy", 17f, white, true).apply { setPadding(0, dp(4), 0, 0) })
                   status.addView(text("Tryb lokalny • polski • prywatnie na tym urządzeniu", 11f, muted))
                   val statusParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) }
                   root.addView(status, statusParams)
+
+                  val telemetry = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER
+                      setPadding(0, dp(11), 0, dp(2))
+                  }
+                  fun chip(label: String): TextView = text(label, 9f, cyan, true).apply {
+                      gravity = Gravity.CENTER
+                      setPadding(dp(9), dp(7), dp(9), dp(7))
+                      background = card(0xFF10283A.toInt(), 12)
+                  }
+                  telemetry.addView(chip("● OFFLINE"), LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginEnd = dp(5) })
+                  telemetry.addView(chip("◈ POLSKI"), LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginHorizontal = dp(3) })
+                  telemetry.addView(chip("⌑ PRYWATNY"), LinearLayout.LayoutParams(0, dp(30), 1f).apply { marginStart = dp(5) })
+                  root.addView(telemetry)
 
                   val hero = LinearLayout(this).apply {
                       orientation = LinearLayout.VERTICAL
@@ -1876,8 +1897,19 @@ jobs:
                               setStroke(dp(2), 0x8061D9E8.toInt())
                           }
                       }
-                      addView(halo, android.widget.FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER))
-                      addView(orb, android.widget.FrameLayout.LayoutParams(dp(108), dp(108), Gravity.CENTER))
+                      val orbit = android.view.View(this@MainActivity).apply {
+                          background = android.graphics.drawable.GradientDrawable().apply {
+                              shape = android.graphics.drawable.GradientDrawable.OVAL
+                              setColor(android.graphics.Color.TRANSPARENT)
+                              setStroke(dp(1), 0xAA54DDF2.toInt())
+                          }
+                      }
+                      addView(orbit, android.widget.FrameLayout.LayoutParams(dp(142), dp(142), Gravity.CENTER))
+                      addView(halo, android.widget.FrameLayout.LayoutParams(dp(126), dp(126), Gravity.CENTER))
+                      addView(orb, android.widget.FrameLayout.LayoutParams(dp(102), dp(102), Gravity.CENTER))
+                      android.animation.ObjectAnimator.ofFloat(orbit, android.view.View.ROTATION, 0f, 360f).apply {
+                          duration = 18000; repeatCount = android.animation.ValueAnimator.INFINITE; interpolator = android.view.animation.LinearInterpolator(); start()
+                      }
                       android.animation.ObjectAnimator.ofFloat(halo, android.view.View.SCALE_X, 1f, 1.13f).apply {
                           duration = 1900; repeatCount = android.animation.ValueAnimator.INFINITE
                           repeatMode = android.animation.ValueAnimator.REVERSE; start()
@@ -1896,6 +1928,7 @@ jobs:
                       }
                   }
                   hero.addView(coreFrame, LinearLayout.LayoutParams(dp(144), dp(144)))
+                  hero.addView(text("NEURAL CORE", 10f, cyan, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
                   hero.addView(text("Powiedz „Joda”", 19f, white, true).apply {
                       gravity = Gravity.CENTER; setPadding(0, dp(14), 0, dp(4))
                   })
@@ -1966,7 +1999,7 @@ jobs:
                   root.addView(row2, row2Params)
                   root.addView(actionButton("＋  Zapisz notatkę", false) { saveNote() },
                       LinearLayout.LayoutParams(-1, dp(46)).apply { topMargin = dp(8) })
-                  root.addView(text("JODA  •  TWOJE DANE POZOSTAJĄ NA URZĄDZENIU", 9f, muted, true).apply {
+                  root.addView(text("J O D A     /     PRIVATE INTELLIGENCE SYSTEM", 9f, cyan, true).apply {
                       gravity = Gravity.CENTER; setPadding(0, dp(14), 0, 0)
                   })
                   setContentView(root)
