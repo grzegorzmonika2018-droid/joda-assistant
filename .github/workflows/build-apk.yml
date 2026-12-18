@@ -703,7 +703,7 @@ jobs:
                   prefs.edit().putString("notes", (old + "\n• " + note).trim()).apply()
                   input.setText(""); addLine("Darek", "Notatka zapisana w pamięci telefonu."); speak("Zapisałem notatkę.")
               }
-    private fun showMemory() { val notes = prefs.getString("notes", "").orEmpty(); addLine("PAMIĘĆ", if (notes.isBlank()) "Brak zapisanych notatek." else notes) }
+              private fun showMemory() { val notes = prefs.getString("notes", "").orEmpty(); addLine("PAMIĘĆ", if (notes.isBlank()) "Brak zapisanych notatek." else notes) }
               override fun onDestroy() {
                   if (::tts.isInitialized) { tts.stop(); tts.shutdown() }
                   executor.shutdownNow(); super.onDestroy()
