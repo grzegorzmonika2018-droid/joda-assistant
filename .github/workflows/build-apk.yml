@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+      - 'recovery/**'
 
 permissions:
   contents: read
@@ -1360,7 +1361,7 @@ jobs:
                   } else startForeground(NOTIFICATION_ID, notification("Uruchamiam nasłuch Jody"))
                   tts = TextToSpeech(applicationContext) { status ->
                       if (status == TextToSpeech.SUCCESS) {
-                          ttsReady = tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED >= TextToSpeech.LANG_AVAILABLE
+                          ttsReady = (tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED) >= TextToSpeech.LANG_AVAILABLE
                       }
                   }
               }
