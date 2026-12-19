@@ -2959,6 +2959,121 @@ jobs:
           print("Added Android system photo/document pickers and one-shot location permission.")
           PY
 
+      - name: Improve Polish speech recognition with on-device Android engine
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          if "import android.speech.RecognitionListener" not in s:
+              s = s.replace("import android.speech.RecognizerIntent", "import android.speech.RecognizerIntent\n          import android.speech.RecognitionListener", 1)
+          if "private var onDeviceRecognizer: SpeechRecognizer? = null" not in s:
+              anchor = "private val requestNotifications = 46"
+              if anchor not in s: raise SystemExit("Nie znaleziono pól MainActivity")
+              s = s.replace(anchor, anchor + "\n              private var onDeviceRecognizer: SpeechRecognizer? = null", 1)
+          start = s.find("private fun listen() {")
+          end = s.find("override fun onRequestPermissionsResult", start)
+          if start < 0 or end < 0: raise SystemExit("Nie znaleziono metody listen()")
+          method = """private fun listen() {
+                  if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                      requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
+                      return
+                  }
+                  // Prefer a real on-device Polish recognizer when Android provides one.
+                  // Never silently fall back to a cloud recognizer: Vosk remains the offline fallback.
+                  if (android.os.Build.VERSION.SDK_INT >= 31 &&
+                      SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+                      stopService(Intent(this, WakeWordService::class.java))
+                      addLine("JODA", "Przygotowuję rozpoznawanie mowy po polsku na tym telefonie.")
+                      Handler(Looper.getMainLooper()).postDelayed({ startOnDeviceSpeechRecognition() }, 500)
+                  } else {
+                      startVoskListenFallback("Telefon nie udostępnia systemowego rozpoznawania offline. Używam lokalnego modelu Vosk.")
+                  }
+              }
+
+              private fun startOnDeviceSpeechRecognition() {
+                  try {
+                      onDeviceRecognizer?.destroy()
+                      val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+                      onDeviceRecognizer = recognizer
+                      recognizer.setRecognitionListener(object : RecognitionListener {
+                          override fun onReadyForSpeech(params: Bundle?) {
+                              addLine("JODA", "Słucham. Mów normalnie po polsku — nie musisz używać sztywnych komend.")
+                          }
+                          override fun onBeginningOfSpeech() {}
+                          override fun onRmsChanged(rmsdB: Float) {}
+                          override fun onBufferReceived(buffer: ByteArray?) {}
+                          override fun onEndOfSpeech() { addLine("JODA", "Analizuję wypowiedź…") }
+                          override fun onError(error: Int) {
+                              onDeviceRecognizer?.destroy()
+                              onDeviceRecognizer = null
+                              startVoskListenFallback("Rozpoznawanie systemowe nie zadziałało (kod " + error + "). Spróbuj ponownie; przechodzę na Vosk offline.")
+                          }
+                          override fun onResults(results: Bundle?) {
+                              val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.trim().orEmpty()
+                              onDeviceRecognizer?.destroy()
+                              onDeviceRecognizer = null
+                              if (spoken.isBlank()) {
+                                  startVoskListenFallback("Nie udało się rozpoznać wypowiedzi. Spróbuj jeszcze raz.")
+                              } else {
+                                  addLine("TY", spoken)
+                                  askAi(spoken)
+                                  Handler(Looper.getMainLooper()).postDelayed({ if (!isFinishing) startWake() }, 9000)
+                              }
+                          }
+                          override fun onPartialResults(partialResults: Bundle?) {}
+                          override fun onEvent(eventType: Int, params: Bundle?) {}
+                      })
+                      val request = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                          putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                          putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pl-PL")
+                          putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pl-PL")
+                          putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                          putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                          putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+                      }
+                      recognizer.startListening(request)
+                  } catch (e: Exception) {
+                      onDeviceRecognizer?.destroy()
+                      onDeviceRecognizer = null
+                      startVoskListenFallback("Nie można uruchomić rozpoznawania na urządzeniu: " + (e.message ?: "błąd") + ". Używam Vosk offline.")
+                  }
+              }
+
+              private fun startVoskListenFallback(reason: String) {
+                  addLine("JODA", reason)
+                  try {
+                      startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_LISTEN_ONCE))
+                      addLine("JODA", "Mów teraz. Używam lokalnego rozpoznawania Vosk.")
+                  } catch (e: Exception) {
+                      addLine("JODA", "Nie udało się uruchomić mikrofonu: " + (e.message ?: "sprawdź uprawnienia"))
+                  }
+              }
+
+              """
+          s = s[:start] + method + s[end:]
+          # The chat UI must use the same autonomous JODA engine as the voice service,
+          # not stop at an obsolete API-key prompt for every non-core phrase.
+          ask = s.find("private fun askAi(message: String) {")
+          ask_end = s.find("private fun ensureWakePermissionsAndStart()", ask)
+          if ask < 0 or ask_end < 0: raise SystemExit("Nie znaleziono zakresu askAi()")
+          native_ask = """private fun askAi(message: String) {
+                  addLine("TY", message)
+                  val engine = JodaNativeEngine(this)
+                  val reply = engine.respond(message) ?: engine.unknown(message)
+                  addLine("JODA", reply)
+                  speak(reply)
+              }
+
+              """
+          s = s[:ask] + native_ask + s[ask_end:]
+          # Release the recognizer when the activity closes.
+          s = s.replace("override fun onDestroy() {\n                  if (::tts.isInitialized)", "override fun onDestroy() {\n                  try { onDeviceRecognizer?.cancel(); onDeviceRecognizer?.destroy() } catch (_: Exception) {}\n                  onDeviceRecognizer = null\n                  if (::tts.isInitialized)", 1)
+          p.write_text(s)
+          print("On-device Polish speech recognition added; Vosk remains the strictly local fallback.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
