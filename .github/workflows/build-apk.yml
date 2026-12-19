@@ -3447,7 +3447,91 @@ jobs:
                       }""", 1)
 
           service.write_text(t)
-          print("JODA: bez ręcznego mikrofonu; ciągły nasłuch, WakeLock, trzy źródła AudioRecord i automatyczny restart pętli.")
+
+          # Real wake -> spoken acknowledgement -> command capture handoff.
+          # This runs AFTER the final Kotlin service is written, so no later generator overwrites it.
+          t = service.read_text()
+          if "import android.speech.tts.UtteranceProgressListener" not in t:
+              t = t.replace("import android.speech.tts.TextToSpeech",
+                            "import android.speech.tts.TextToSpeech\n          import android.speech.tts.UtteranceProgressListener", 1)
+          if "@Volatile private var promptPlaying = false" not in t:
+              anchor = "          @Volatile private var commandRequested = false"
+              if anchor not in t: raise SystemExit("Brak pola commandRequested")
+              t = t.replace(anchor, anchor + "\n          @Volatile private var promptPlaying = false\n          @Volatile private var wakePromptPending = false", 1)
+
+          # Attach completion handling to TTS: only start command capture AFTER the greeting ends.
+          anchor = "                          ttsReady = result >= TextToSpeech.LANG_AVAILABLE"
+          listener = """                          ttsReady = result >= TextToSpeech.LANG_AVAILABLE
+                          tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                              override fun onStart(utteranceId: String?) {}
+                              override fun onDone(utteranceId: String?) {
+                                  if (utteranceId == "joda_wake_prompt") handler.post {
+                                      promptPlaying = false
+                                      commandRequested = true
+                                      updateNotification("JODA słucha polecenia — mów teraz")
+                                  }
+                              }
+                              override fun onError(utteranceId: String?) {
+                                  if (utteranceId == "joda_wake_prompt") handler.post {
+                                      promptPlaying = false
+                                      commandRequested = true
+                                  }
+                              }
+                              override fun onError(utteranceId: String?, errorCode: Int) {
+                                  if (utteranceId == "joda_wake_prompt") handler.post {
+                                      promptPlaying = false
+                                      commandRequested = true
+                                  }
+                              }
+                          })
+                          if (wakePromptPending && ttsReady) {
+                              wakePromptPending = false
+                              tts?.speak("Cześć Grzegorz, słucham.", TextToSpeech.QUEUE_FLUSH, null, "joda_wake_prompt")
+                          }"""
+          if "tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener()" not in t:
+              if anchor not in t: raise SystemExit("Brak inicjalizacji TTS")
+              t = t.replace(anchor, listener, 1)
+
+          # Prevent the wake recognizer from hearing and reacting to JODA's own greeting.
+          old = "                          if (!commandMode) {"
+          if old not in t: raise SystemExit("Brak gałęzi nasłuchu hasła")
+          t = t.replace(old, "                          if (!commandMode && !promptPlaying) {", 1)
+
+          wake_notice = '                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")'
+          if t.count(wake_notice) != 2:
+              raise SystemExit("Oczekiwano dwóch miejsc wykrycia hasła, znaleziono " + str(t.count(wake_notice)))
+          t = t.replace(wake_notice, """                                      promptPlaying = true
+                                      handler.post { speakWakePrompt() }
+                                      updateNotification("JODA potwierdza głosowo — za chwilę słucham")""")
+
+          # Keep the microphone open long enough for a natural Polish sentence and pause.
+          old_timeout = "                              if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {"
+          if old_timeout not in t: raise SystemExit("Brak limitu czasu polecenia")
+          t = t.replace(old_timeout,
+                        "                              if (now - commandStarted > 45000 || hasSpeech && now - lastVoice > 3000) {", 1)
+
+          if "private fun speakWakePrompt()" not in t:
+              anchor = "              private fun answer(message: String) {"
+              method = """              private fun speakWakePrompt() {
+                  if (ttsReady && tts != null) {
+                      val result = tts?.speak("Cześć Grzegorz, słucham.", TextToSpeech.QUEUE_FLUSH, null, "joda_wake_prompt")
+                      if (result == TextToSpeech.ERROR) {
+                          promptPlaying = false
+                          commandRequested = true
+                          updateNotification("JODA słucha polecenia — mów teraz")
+                      }
+                  } else {
+                      wakePromptPending = true
+                  }
+              }
+
+          """
+              if anchor not in t: raise SystemExit("Brak miejsca na metodę powitania")
+              t = t.replace(anchor, method + anchor, 1)
+
+          service.write_text(t)
+          print("JODA: dodano głosowe potwierdzenie hasła, przejście po zakończeniu TTS i 45-sekundowe okno polecenia.")
+
           PY
 
       - name: Build debug APK
