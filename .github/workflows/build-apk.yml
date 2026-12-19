@@ -1820,10 +1820,23 @@ jobs:
                       "Użytkownik: " + item.optString("u") + "\nJODA: " + item.optString("a")
                   }
                   val rules = mutableListOf<String>()
-                  if (kind == IntentKind.PLANNING) rules.add("Podziel cel na konkretne kroki, zależności i kontrolę rezultatu.")
-                  if (kind == IntentKind.TROUBLESHOOTING) rules.add("Ustal objawy, model i warunki; nie zgaduj parametrów.")
-                  if (kind == IntentKind.CALCULATION) rules.add("Pokaż dane wejściowe, jednostki i wynik.")
-                  if (kind == IntentKind.DOCUMENT) rules.add("Przygotuj kompletny tekst po polsku, gotowy do użycia.")
+                  if (kind == IntentKind.PLANNING) {
+                      rules.add("Zacznij od krótkiego celu i założeń. Rozpisz plan etapami: przygotowanie, wykonanie, test, odbiór.")
+                      rules.add("Wskaż materiały, narzędzia, zależności, ryzyka, orientacyjny nakład pracy i kryterium zakończenia. Oddziel fakty od szacunków.")
+                      rules.add("Jeżeli brakuje danych, zadaj jedno najważniejsze pytanie zamiast wymyślać szczegóły.")
+                  }
+                  if (kind == IntentKind.TROUBLESHOOTING) {
+                      rules.add("Prowadź diagnostykę jak doświadczony serwisant: objaw, model i wersja urządzenia, warunki pracy, kody błędów, pomiary.")
+                      rules.add("Podaj kolejność bezpiecznych kontroli od najprostszych do trudniejszych. Przy każdym kroku napisz, czego szukać i jak interpretować wynik.")
+                      rules.add("Nie zgaduj pinów, napięć, ciśnień ani nastaw. Jeśli potrzebna jest dokumentacja konkretnego modelu, poproś o zdjęcie tabliczki lub instrukcji.")
+                      rules.add("Wyraźnie oznacz czynności niebezpieczne i nie każ otwierać urządzeń pod napięciem ani ingerować w układy gazowe.")
+                  }
+                  if (kind == IntentKind.CALCULATION) {
+                      rules.add("Pokaż dane wejściowe, jednostki, wzór, obliczenia i wynik. Sprawdź wynik drugim sposobem, jeśli to możliwe.")
+                      rules.add("Nie dopisuj brakujących danych jako faktów; jawnie podaj przyjęte założenia.")
+                  }
+                  if (kind == IntentKind.DOCUMENT) rules.add("Przygotuj kompletny tekst po polsku, gotowy do użycia; zachowaj dane podane przez użytkownika i nie wymyślaj brakujących danych.")
+                  if (kind == IntentKind.EXPLANATION) rules.add("Wyjaśnij najpierw prostym językiem, potem dodaj techniczne szczegóły i praktyczny przykład.")
                   return Frame(kind, message.trim(), rules, recent)
               }
 
@@ -1837,7 +1850,7 @@ jobs:
                       (if (learned.isBlank()) "" else "\nZasady użytkownika: " + learned) +
                       (if (facts.isBlank()) "" else "\nTrafne fakty z pamięci: " + facts) +
                       (if (frame.recent.isBlank()) "" else "\nOstatni kontekst:\n" + frame.recent) +
-                      "\nZachowaj ciągłość. Jeśli brakuje krytycznych danych, zadaj jedno konkretne pytanie. Nie twierdź, że wykonałeś niewykonane działania."
+                      "\nZachowaj ciągłość. Odpowiadaj po polsku i konkretnie. Jeśli brakuje krytycznych danych, zadaj jedno konkretne pytanie. Rozróżniaj fakty, przypuszczenia i szacunki. Nie twierdź, że wykonałeś niewykonane działania."
               }
 
               fun record(user: String, answer: String) {
