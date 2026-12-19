@@ -1785,6 +1785,122 @@ jobs:
           print("Local learning memory integrated.")
           PY
 
+      - name: Install JODA Brain local cognitive engine
+        run: |
+          cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/JodaBrain.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.content.Context
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.util.Locale
+
+          /** Local orchestration layer; the language model is a replaceable backend. */
+          class JodaBrain(context: Context) {
+              private val prefs = context.applicationContext.getSharedPreferences("joda_brain_v1", Context.MODE_PRIVATE)
+
+              enum class IntentKind { QUESTION, EXPLANATION, TROUBLESHOOTING, CALCULATION, DOCUMENT, PLANNING, MEMORY, GENERAL }
+              data class Frame(val intent: IntentKind, val goal: String, val constraints: List<String>, val recent: String)
+
+              fun think(message: String): Frame {
+                  val q = norm(message)
+                  val kind = when {
+                      listOf("zapamietaj", "co pamietasz", "pokaz pamiec").any { q.contains(norm(it)) } -> IntentKind.MEMORY
+                      listOf("zaplanuj", "rozpisz plan", "krok po kroku", "harmonogram").any { q.contains(norm(it)) } -> IntentKind.PLANNING
+                      listOf("napisz", "przygotuj oferte", "umowe", "pismo", "wycene").any { q.contains(norm(it)) } -> IntentKind.DOCUMENT
+                      listOf("oblicz", "ile wynosi", "przelicz", "kalkulacja").any { q.contains(norm(it)) } -> IntentKind.CALCULATION
+                      listOf("nie dziala", "blad", "usterka", "problem", "dlaczego").any { q.contains(norm(it)) } -> IntentKind.TROUBLESHOOTING
+                      listOf("wyjasnij", "wytlumacz", "co to jest").any { q.contains(norm(it)) } -> IntentKind.EXPLANATION
+                      q.endsWith("?") || q.startsWith("czy ") || q.startsWith("jak ") -> IntentKind.QUESTION
+                      else -> IntentKind.GENERAL
+                  }
+                  val history = journal()
+                  val recent = (0 until history.length()).toList().takeLast(5).joinToString("\n") { i ->
+                      val item = history.optJSONObject(i) ?: JSONObject()
+                      "Użytkownik: " + item.optString("u") + "\nJODA: " + item.optString("a")
+                  }
+                  val rules = mutableListOf<String>()
+                  if (kind == IntentKind.PLANNING) rules.add("Podziel cel na konkretne kroki, zależności i kontrolę rezultatu.")
+                  if (kind == IntentKind.TROUBLESHOOTING) rules.add("Ustal objawy, model i warunki; nie zgaduj parametrów.")
+                  if (kind == IntentKind.CALCULATION) rules.add("Pokaż dane wejściowe, jednostki i wynik.")
+                  if (kind == IntentKind.DOCUMENT) rules.add("Przygotuj kompletny tekst po polsku, gotowy do użycia.")
+                  return Frame(kind, message.trim(), rules, recent)
+              }
+
+              fun enrich(message: String): String {
+                  val frame = think(message)
+                  val learned = prefs.getString("learned", "").orEmpty()
+                  return message + "\n\n[JODA BRAIN / RAMA ZADANIA]" +
+                      "\nTyp: " + frame.intent.name + "\nCel: " + frame.goal +
+                      (if (frame.constraints.isEmpty()) "" else "\nWymagania: " + frame.constraints.joinToString(" ")) +
+                      (if (learned.isBlank()) "" else "\nZasady użytkownika: " + learned) +
+                      (if (frame.recent.isBlank()) "" else "\nOstatni kontekst:\n" + frame.recent) +
+                      "\nZachowaj ciągłość. Jeśli brakuje krytycznych danych, zadaj jedno konkretne pytanie. Nie twierdź, że wykonałeś niewykonane działania."
+              }
+
+              fun record(user: String, answer: String) {
+                  val history = journal()
+                  history.put(JSONObject().put("at", System.currentTimeMillis())
+                      .put("u", user.take(1000)).put("a", answer.take(1500)).put("intent", think(user).intent.name))
+                  while (history.length() > 40) history.remove(0)
+                  prefs.edit().putString("journal", history.toString()).apply()
+              }
+
+              fun teach(rule: String): String {
+                  val clean = rule.trim().replace(Regex("\\s+"), " ").take(300)
+                  if (clean.length < 3) return "Powiedz dokładniej, czego mam się nauczyć."
+                  val old = prefs.getString("learned", "").orEmpty()
+                  val items = old.split("\n").filter { it.isNotBlank() }.toMutableList()
+                  if (items.any { it.equals(clean, true) }) return "Tę zasadę już mam zapisaną."
+                  items.add(clean)
+                  prefs.edit().putString("learned", items.takeLast(30).joinToString("\n")).apply()
+                  return "Zapisałem tę zasadę lokalnie w JODA BRAIN."
+              }
+
+              fun status(): String {
+                  val h = journal()
+                  val rules = prefs.getString("learned", "").orEmpty().lines().count { it.isNotBlank() }
+                  return "JODA BRAIN działa lokalnie.\nWymiany w dzienniku: " + h.length() +
+                      "\nUstalone zasady: " + rules +
+                      "\nModuły: analiza intencji, kontekst roboczy, dziennik rozmów i planowanie."
+              }
+
+              private fun journal(): JSONArray = try { JSONArray(prefs.getString("journal", "[]")) } catch (_: Exception) { JSONArray() }
+              private fun norm(s: String): String = s.lowercase(Locale("pl", "PL"))
+                  .replace('ą','a').replace('ć','c').replace('ę','e').replace('ł','l')
+                  .replace('ń','n').replace('ó','o').replace('ś','s').replace('ź','z').replace('ż','z')
+                  .replace(Regex("\\s+"), " ").trim()
+          }
+          KOTLIN
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          p = root / "DarekCore.kt"
+          s = p.read_text()
+          anchor = "fun handleLocalCommand(message: String): String? {"
+          if anchor not in s: raise SystemExit("Nie znaleziono routera poleceń")
+          insert = anchor + """
+                          val clean = message.trim()
+                          if (clean.startsWith("naucz się:", true) || clean.startsWith("naucz sie:", true))
+                              return JodaBrain(appContext).teach(clean.substringAfter(":"))
+                          if (clean.equals("status mózgu", true) || clean.equals("status mozgu", true))
+                              return JodaBrain(appContext).status()
+          """
+          p.write_text(s.replace(anchor, insert, 1))
+
+          p = root / "DarekLocalAI.kt"
+          s = p.read_text()
+          old = "checkNotNull(conversation).sendMessage(userMessage).toString()"
+          new = """val brain = JodaBrain(context)
+                  val answer = checkNotNull(conversation).sendMessage(brain.enrich(userMessage)).toString()
+                  brain.record(userMessage, answer)
+                  answer"""
+          if old not in s: raise SystemExit("Nie znaleziono punktu integracji Qwen")
+          p.write_text(s.replace(old, new, 1))
+          PY
+
       - name: Apply premium JODA interface
         run: |
           python3 - <<'PY'
