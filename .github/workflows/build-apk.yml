@@ -2745,13 +2745,19 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/DarekCore.kt"
           s = p.read_text()
-          s = s.replace('private val prefs = context.applicationContext.getSharedPreferences("darek_core", Context.MODE_PRIVATE)', 'private val appContext = context.applicationContext\n              private val prefs = context.applicationContext.getSharedPreferences("darek_core", Context.MODE_PRIVATE)', 1)
-          old = '                      Intent.CLEAR_MEMORY ->\n                          "Nie usuwam pamięci bez potwierdzenia. Otwórz ustawienia pamięci Darka, aby zdecydować, co skasować."\n                      else -> null'
-          new = '                      Intent.CLEAR_MEMORY ->\n                          "Nie usuwam pamięci bez potwierdzenia. Otwórz ustawienia pamięci Darka, aby zdecydować, co skasować."\n                      Intent.WEB_SEARCH, Intent.OPEN_APP -> JodaPhoneBridge.handle(appContext, message)\n                      else -> null'
-          if old in s: s = s.replace(old, new, 1)
-          elif "JodaPhoneBridge.handle(appContext, message)" not in s: raise SystemExit("Nie znaleziono punktu integracji JODA phone bridge")
+          nl = chr(10)
+          old_prop = 'private val prefs = context.applicationContext.getSharedPreferences("darek_core", Context.MODE_PRIVATE)'
+          new_prop = 'private val appContext = context.applicationContext' + nl + '              ' + old_prop
+          if 'private val appContext = context.applicationContext' not in s:
+              s = s.replace(old_prop, new_prop, 1)
+          old = '                      Intent.CLEAR_MEMORY ->' + nl + '                          "Nie usuwam pamięci bez potwierdzenia. Otwórz ustawienia pamięci Darka, aby zdecydować, co skasować."' + nl + '                      else -> null'
+          new = '                      Intent.CLEAR_MEMORY ->' + nl + '                          "Nie usuwam pamięci bez potwierdzenia. Otwórz ustawienia pamięci Darka, aby zdecydować, co skasować."' + nl + '                      Intent.WEB_SEARCH, Intent.OPEN_APP -> JodaPhoneBridge.handle(appContext, message)' + nl + '                      else -> null'
+          if old in s:
+              s = s.replace(old, new, 1)
+          elif 'JodaPhoneBridge.handle(appContext, message)' not in s:
+              raise SystemExit('Nie znaleziono punktu integracji JODA phone bridge')
           p.write_text(s)
-          print("JODA browser search and safe Android intents installed")
+          print('JODA browser search and safe Android intents installed')
           PY
 
       - name: Build debug APK
