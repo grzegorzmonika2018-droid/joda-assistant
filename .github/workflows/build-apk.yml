@@ -320,9 +320,32 @@ jobs:
                   running = false
                   try { audioRecord?.stop() } catch (_: Exception) {}
                   updateNotification("JODA usłyszała hasło — słucham polecenia")
-                  mainHandler.postDelayed({ startCommandListening() }, 700)
+                  mainHandler.post { speakPromptThenListen() }
               }
 
+              private fun speakPromptThenListen() {
+                  updateNotification("JODA: potwierdzam wybudzenie")
+                  val greeting = "Cześć Grzegorz, słucham."
+                  fun speakNow() {
+                      val tts = voiceTts ?: return
+                      tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                          override fun onStart(id: String?) { updateNotification("JODA: możesz mówić") }
+                          override fun onDone(id: String?) { mainHandler.post { startCommandListening() } }
+                          @Deprecated("Deprecated in Java")
+                          override fun onError(id: String?) { mainHandler.post { startCommandListening() } }
+                          override fun onError(id: String?, errorCode: Int) { mainHandler.post { startCommandListening() } }
+                      })
+                      tts.speak(greeting, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "joda_wake_prompt")
+                  }
+                  if (voiceTts != null) speakNow() else {
+                      voiceTts = android.speech.tts.TextToSpeech(applicationContext) { status ->
+                          if (status == android.speech.tts.TextToSpeech.SUCCESS) {
+                              voiceTts?.setLanguage(java.util.Locale("pl", "PL"))
+                              speakNow()
+                          } else { updateNotification("JODA: mowa niedostępna, słucham polecenia"); startCommandListening() }
+                      }
+                  }
+              }
               private fun startCommandListening() {
                   updateNotification("Darek słucha polecenia — rozpoznawanie offline")
                   Thread({
@@ -340,27 +363,31 @@ jobs:
                           var lastPartial = ""
                           var lastVoiceAt = SystemClock.elapsedRealtime()
                           val startedAt = SystemClock.elapsedRealtime()
-                          while (triggered.get() && SystemClock.elapsedRealtime() - startedAt < 20000) {
+                          while (triggered.get() && SystemClock.elapsedRealtime() - startedAt < 45000) {
                               val n = recorder.read(buffer, 0, buffer.size)
                               if (n <= 0) continue
                               var energy = 0.0
                               for (i in 0 until n) energy += buffer[i].toDouble() * buffer[i].toDouble()
                               val rms = kotlin.math.sqrt(energy / n)
                               val now = SystemClock.elapsedRealtime()
-                              if (rms > 220.0) { heardSpeech = true; lastVoiceAt = now }
+                              if (rms > 140.0) { heardSpeech = true; lastVoiceAt = now }
                               if (commandRecognizer.acceptWaveForm(buffer, n)) {
                                   val phrase = JSONObject(commandRecognizer.result).optString("text", "").trim()
                                   if (phrase.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(phrase) }
                               } else {
                                   val partial = JSONObject(commandRecognizer.partialResult).optString("partial", "").trim()
-                                  if (partial.isNotBlank()) { lastPartial = partial; if (heardSpeech) lastVoiceAt = now }
+                                  if (partial.isNotBlank()) { lastPartial = partial; heardSpeech = true; lastVoiceAt = now }
                               }
-                              if (heardSpeech && now - lastVoiceAt > 1300) break
+                              if (heardSpeech && now - lastVoiceAt > 3000) break
                           }
                           val tail = JSONObject(commandRecognizer.finalResult).optString("text", "").trim()
                           if (tail.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(tail) }
-                          val spoken = command.toString().trim().ifBlank { lastPartial.trim() }
-                          if (spoken.isBlank()) speakInBackground("Nie usłyszałem polecenia. Powiedz jeszcze raz Darek.")
+                          val rawSpoken = command.toString().trim().ifBlank { lastPartial.trim() }
+                          val spoken = rawSpoken.split(Regex("\\s+")).filterNot {
+                              it.lowercase(java.util.Locale("pl", "PL")).replace(Regex("[^a-zA-ZąćęłńóśźżĄĆĘŁŃÓŚŹŻ]"), "") in
+                                  setOf("joda", "yoda", "darek", "joga", "jota", "ioda", "jode", "jodo")
+                          }.joinToString(" ").trim()
+                          if (spoken.isBlank()) speakInBackground("Nie usłyszałem polecenia. Powiedz Joda i poczekaj, aż potwierdzę, że słucham.")
                           else answerInBackground(spoken)
                       } catch (e: Exception) {
                           Log.e("DarekWake", "Offline command recognition failed", e)
@@ -398,13 +425,25 @@ jobs:
                                           n.contains("male") || n.contains("masculine") || n.contains("man") || n.contains("meski") || n.contains("męski")
                                       }
                                       if (maleVoice != null) voiceTts?.voice = maleVoice
+                                      voiceTts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                                          override fun onStart(id: String?) { updateNotification("JODA odpowiada głosem") }
+                                          override fun onDone(id: String?) { mainHandler.post { restartWakeAfterReply() } }
+                                          @Deprecated("Deprecated in Java")
+                                          override fun onError(id: String?) { mainHandler.post { restartWakeAfterReply() } }
+                                          override fun onError(id: String?, errorCode: Int) { mainHandler.post { restartWakeAfterReply() } }
+                                      })
                                       voiceTts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "darek_reply")
-                                      mainHandler.postDelayed({ restartWakeAfterReply() }, (text.length * 100L).coerceIn(3000L, 20000L))
                                   } else restartWakeAfterReply()
                               }
                           } else {
+                              voiceTts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                                  override fun onStart(id: String?) { updateNotification("JODA odpowiada głosem") }
+                                  override fun onDone(id: String?) { mainHandler.post { restartWakeAfterReply() } }
+                                  @Deprecated("Deprecated in Java")
+                                  override fun onError(id: String?) { mainHandler.post { restartWakeAfterReply() } }
+                                  override fun onError(id: String?, errorCode: Int) { mainHandler.post { restartWakeAfterReply() } }
+                              })
                               voiceTts?.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "darek_reply")
-                              mainHandler.postDelayed({ restartWakeAfterReply() }, (text.length * 100L).coerceIn(3000L, 20000L))
                           }
                           updateNotification("Darek odpowiada głosem")
                       } catch (e: Exception) { Log.e("DarekWake", "TTS failed", e); restartWakeAfterReply() }
