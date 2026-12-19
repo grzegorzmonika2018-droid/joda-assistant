@@ -2424,9 +2424,9 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
-          m = re.search(r'(?m)^\\s*private fun buildUi\\(\\) \\{', s)
+          m = re.search(r'(?m)^\s*private fun buildUi\(\) \{', s)
           if not m: raise SystemExit("buildUi not found for Quantum redesign")
-          nxt = re.search(r'(?m)^\\s*private fun ', s[m.end():])
+          nxt = re.search(r'(?m)^\s*private fun ', s[m.end():])
           if not nxt: raise SystemExit("buildUi end not found")
           end = m.end() + nxt.start()
           replacement = r'''              private fun buildUi() {
