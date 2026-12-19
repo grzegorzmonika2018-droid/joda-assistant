@@ -1919,9 +1919,11 @@ jobs:
               fun status(): String {
                   val h = journal()
                   val rules = prefs.getString("learned", "").orEmpty().lines().count { it.isNotBlank() }
+                  val facts = memory().length()
                   return "JODA BRAIN działa lokalnie.\nWymiany w dzienniku: " + h.length() +
                       "\nUstalone zasady: " + rules +
-                      "\nModuły: analiza intencji, kontekst roboczy, dziennik rozmów i planowanie."
+                      "\nFakty w pamięci: " + facts +
+                      "\nModuły: analiza intencji, pamięć faktów, wyszukiwanie wspomnień, kontekst roboczy, dziennik i planowanie."
               }
 
               private fun journal(): JSONArray = try { JSONArray(prefs.getString("journal", "[]")) } catch (_: Exception) { JSONArray() }
