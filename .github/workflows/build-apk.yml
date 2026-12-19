@@ -4084,9 +4084,8 @@ jobs:
 
               private fun buildReport(): String {
                   val pm = packageManager
-                  val info = if (Build.VERSION.SDK_INT >= 33)
-                      pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
-                  else @Suppress("DEPRECATION") pm.getPackageInfo(packageName, 0)
+                  @Suppress("DEPRECATION")
+                  val info = pm.getPackageInfo(packageName, 0)
                   val mic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                   val web = try { WebView.getCurrentWebViewPackage()?.versionName ?: "brak danych" }
                             catch (_: Exception) { "niedostępny" }
@@ -4100,7 +4099,7 @@ jobs:
                   return """
           JODA — RAPORT DIAGNOSTYCZNY
           Data: $now
-          Aplikacja: ${info.versionName} (${info.longVersionCode})
+          Aplikacja: ${info.versionName} (${info.versionCode})
           Pakiet: $packageName
           Urządzenie: ${Build.MANUFACTURER} ${Build.MODEL}
           Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})
