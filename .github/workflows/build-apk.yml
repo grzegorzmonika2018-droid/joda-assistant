@@ -3861,8 +3861,23 @@ jobs:
           block = block.replace("// Diagnostyka: pobieranie modelu odłożone do czasu potwierdzenia stabilnego startu.", "startAutomaticModelDownload()")
           block = block.replace("// Diagnostyka: bez uruchamiania usług głosowych podczas pierwszego startu.", "if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()")
           s = s[:start] + block + s[end:]
+          # Face-only launch must not crash legacy chat helpers when no transcript widget exists.
+          s = re.sub(r'private fun addLine\\(who: String, text: String\\) \\{ transcript\\.append\\([^\\n]*\\) \\}',
+              r'private fun addLine(who: String, text: String) { if (::transcript.isInitialized) transcript.append("\\n" + who + ": " + text + "\\n"); if (::jodaFace.isInitialized) jodaFace.setStatus(if (who == "TY") "SŁUCHAM" else "JODA • " + text.take(36)) }', s, count=1)
+          # Drive the 3D avatar mouth from the Activity TTS utterance lifecycle.
+          tts_hook = '''
+                      tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                          override fun onStart(id: String?) { runOnUiThread { if (::jodaFace.isInitialized) { jodaFace.setStatus("JODA MÓWI"); jodaFace.setSpeaking(true) } } }
+                          override fun onDone(id: String?) { runOnUiThread { if (::jodaFace.isInitialized) { jodaFace.setSpeaking(false); jodaFace.setStatus("JODA • SŁUCHAM") } } }
+                          @Deprecated("Deprecated in Java")
+                          override fun onError(id: String?) { runOnUiThread { if (::jodaFace.isInitialized) jodaFace.setSpeaking(false) } }
+                          override fun onError(id: String?, errorCode: Int) { runOnUiThread { if (::jodaFace.isInitialized) jodaFace.setSpeaking(false) } }
+                      })
+          '''
+          s = s.replace('ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED',
+                        'ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED' + tts_hook, 1)
           p.write_text(s)
-          print("Startup isolated: face launches without microphone service or model download.")
+          print("Restored voice/model startup, guarded face-only transcript helpers and connected avatar mouth to TTS.")
           PY
 
       - name: Make animated JODA face the actual launch screen
