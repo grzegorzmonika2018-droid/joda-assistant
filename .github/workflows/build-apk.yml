@@ -3931,6 +3931,21 @@ jobs:
           # Bundle Three.js and GLTFLoader locally: the face renderer must work without internet.
           curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" -o "$ASSET_DIR/three.module.js"
           curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js" -o "$ASSET_DIR/GLTFLoader.js"
+          # Android WebView module import maps are inconsistent across OEM builds.
+          # Make GLTFLoader resolve Three.js by a relative, same-origin URL instead.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda/GLTFLoader.js"
+          s=p.read_text()
+          if "from 'three'" not in s and 'from "three"' not in s:
+              raise SystemExit("GLTFLoader no longer contains the expected Three.js import; inspect upstream change.")
+          s=s.replace("from 'three'", "from './three.module.js'").replace('from "three"', 'from "./three.module.js"')
+          p.write_text(s)
+          if "from 'three'" in s or 'from "three"' in s:
+              raise SystemExit("Bare Three.js import remains in GLTFLoader")
+          print("GLTFLoader uses an explicit local Three.js module URL.")
+          PY
           python3 - <<'PY'
           import json, struct, os
           from pathlib import Path
@@ -3963,12 +3978,14 @@ jobs:
           #status{position:absolute;bottom:7%;left:0;width:100%;text-align:center;color:#8cecff;font:500 12px system-ui;letter-spacing:3px;text-shadow:0 0 14px #28cfff}
           #line{position:absolute;bottom:5.5%;left:27%;width:46%;height:1px;background:linear-gradient(90deg,transparent,#3bdcff,transparent)}
           </style>
-          <script type="importmap">{"imports":{"three":"./three.module.js"}}</script></head>
+          </head>
           <body><div id="stage"></div><div id="status">JODA • URUCHAMIAM</div><div id="line"></div>
           <script>
-          window.onerror=(message,source,line,column)=>{const e=document.getElementById('status');if(e)e.textContent='BŁĄD JS 3D • '+String(message).slice(0,70);};
-          window.onunhandledrejection=(event)=>{const e=document.getElementById('status');if(e)e.textContent='BŁĄD MODUŁU 3D • '+String(event.reason).slice(0,60);};
-          setTimeout(()=>{if(!window.jodaRendererStarted){const e=document.getElementById('status');if(e&&e.textContent==='JODA • URUCHAMIAM')e.textContent='NIE URUCHOMIŁ SIĘ SILNIK 3D';}},5000);
+          const show3DError=(label,detail)=>{const e=document.getElementById('status');if(e)e.textContent=(label+' • '+String(detail||'nieznany błąd')).slice(0,110);};
+          window.addEventListener('error',event=>show3DError('BŁĄD ŁADOWANIA 3D',event.message||event.filename||'błąd skryptu'),true);
+          window.addEventListener('unhandledrejection',event=>show3DError('BŁĄD MODUŁU 3D',event.reason&&event.reason.message||event.reason),true);
+          window.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('status');if(e)e.textContent='JODA • ŁADOWANIE SILNIKA';});
+          setTimeout(()=>{if(!window.jodaRendererStarted){const e=document.getElementById('status');if(e&&e.textContent==='JODA • ŁADOWANIE SILNIKA')show3DError('SILNIK 3D NIE WYSTARTOWAŁ','sprawdź moduły Three.js i WebGL');}},8000);
           </script>
           <script type="module">
           import * as THREE from './three.module.js';
