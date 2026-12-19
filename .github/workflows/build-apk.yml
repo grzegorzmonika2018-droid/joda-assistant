@@ -2184,10 +2184,10 @@ jobs:
           if start < 0: raise SystemExit("Nie znaleziono routera DarekCore")
           brace = s.find("{", start)
           if brace < 0: raise SystemExit("Nie znaleziono początku funkcji")
-          insert = s.find("\\n", brace) + 1
+          insert = s.find(chr(10), brace) + 1
           if insert == 0: raise SystemExit("Nie znaleziono końca linii funkcji")
           if "JodaNativeEngine(context).respond(message)" not in s:
-              s = s[:insert] + "        JodaNativeEngine(context).respond(message)?.let { return it }\\n" + s[insert:]
+              s = s[:insert] + "        JodaNativeEngine(context).respond(message)?.let { return it }" + chr(10) + s[insert:]
           p.write_text(s)
           print("Independent native reasoning engine connected.")
           PY
