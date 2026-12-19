@@ -3340,9 +3340,7 @@ jobs:
           s = s.replace('root.addView(input); root.addView(send); root.addView(mic);', 'root.addView(input); root.addView(send);')
           s = s.replace('if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()', '')
           s = s.replace('if (intent.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()', '')
-          s, _ = re.subn(r'\n\s*private fun startVoiceAfterWake\(\) \{.*?\n\s*\}\n', '\n', s, count=1, flags=re.S)
           # The foreground service already detects the wake word and captures the command.
-          s, _ = re.subn(r'\n\s*private fun listen\(\) \{.*?\n\s*\}\n', '\n', s, count=1, flags=re.S)
           main.write_text(s)
 
           service = root / "WakeWordService.kt"
