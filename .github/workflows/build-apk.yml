@@ -3635,6 +3635,197 @@ jobs:
           print("Installed full-screen animated JODA face and automatic first-run Qwen download.")
           PY
 
+
+      - name: Replace JODA face with crash-safe first-frame renderer
+        run: |
+          cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/JodaFaceView.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.content.Context
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.graphics.RectF
+          import android.os.SystemClock
+          import android.util.Log
+          import android.view.View
+          import kotlin.math.min
+          import kotlin.math.sin
+
+          class JodaFaceView(context: Context) : View(context) {
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+              @Volatile private var status = "JODA • URUCHAMIAM"
+              private var started = SystemClock.uptimeMillis()
+              private var nextBlink = started + 2600L
+              private var blinkStarted = 0L
+
+              init {
+                  setBackgroundColor(Color.rgb(3, 12, 25))
+                  isFocusable = false
+                  contentDescription = "JODA, futurystyczna twarz asystentki"
+              }
+
+              fun setStatus(value: String) {
+                  status = value
+                  postInvalidate()
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  super.onDraw(canvas)
+                  val w = width.toFloat()
+                  val h = height.toFloat()
+                  if (w < 2f || h < 2f) return
+                  try {
+                      drawFace(canvas, w, h)
+                  } catch (error: Throwable) {
+                      Log.e("JODA_FACE", "Błąd rysowania twarzy", error)
+                      canvas.drawColor(Color.rgb(3, 12, 25))
+                      paint.color = Color.WHITE
+                      paint.textAlign = Paint.Align.CENTER
+                      paint.textSize = 22f
+                      canvas.drawText("JODA", w / 2f, h / 2f, paint)
+                      paint.textSize = 13f
+                      canvas.drawText("Uruchamiam interfejs…", w / 2f, h / 2f + 28f, paint)
+                  }
+                  postInvalidateDelayed(70L)
+              }
+
+              private fun drawFace(c: Canvas, w: Float, h: Float) {
+                  c.drawColor(Color.rgb(3, 12, 25))
+                  val scale = min(w / 420f, h / 760f)
+                  val save = c.save()
+                  c.translate((w - 420f * scale) / 2f, (h - 760f * scale) / 2f)
+                  c.scale(scale, scale)
+
+                  paint.style = Paint.Style.FILL
+                  paint.shader = android.graphics.RadialGradient(210f, 300f, 300f,
+                      intArrayOf(0x4430CFFF, 0x1820A9CE, 0x00102038), null,
+                      android.graphics.Shader.TileMode.CLAMP)
+                  c.drawRect(0f, 0f, 420f, 760f, paint)
+                  paint.shader = null
+
+                  val now = SystemClock.uptimeMillis()
+                  if (now >= nextBlink && blinkStarted == 0L) {
+                      blinkStarted = now
+                      nextBlink = now + 3300L
+                  }
+                  val blink = if (blinkStarted == 0L) 0f else {
+                      val t = ((now - blinkStarted).toFloat() / 220f).coerceIn(0f, 1f)
+                      if (t >= 1f) { blinkStarted = 0L; 0f } else sin(t * Math.PI).toFloat()
+                  }
+                  val drift = sin((now - started).toDouble() / 1900.0).toFloat() * 2f
+                  c.save()
+                  c.rotate(drift, 210f, 330f)
+
+                  // shoulders and neck
+                  paint.shader = android.graphics.LinearGradient(70f, 500f, 350f, 690f,
+                      intArrayOf(0xFF12364B.toInt(), 0xFF69C9DB.toInt(), 0xFF10283B.toInt()),
+                      null, android.graphics.Shader.TileMode.CLAMP)
+                  val shoulders = android.graphics.Path().apply {
+                      moveTo(165f, 475f); lineTo(255f, 475f); lineTo(280f, 545f)
+                      cubicTo(340f, 560f, 390f, 600f, 410f, 665f)
+                      lineTo(410f, 700f); lineTo(10f, 700f); lineTo(10f, 665f)
+                      cubicTo(30f, 600f, 80f, 560f, 140f, 545f); close()
+                  }
+                  c.drawPath(shoulders, paint)
+                  paint.shader = null
+
+                  // hair silhouette
+                  paint.color = Color.rgb(7, 25, 42)
+                  c.drawOval(RectF(70f, 65f, 350f, 535f), paint)
+                  paint.color = Color.rgb(25, 77, 99)
+                  paint.style = Paint.Style.STROKE
+                  paint.strokeWidth = 3f
+                  for (i in 0..7) {
+                      val x = 95f + i * 31f
+                      c.drawArc(RectF(x - 70f, 55f, x + 170f, 430f), 190f, 150f, false, paint)
+                  }
+                  paint.style = Paint.Style.FILL
+
+                  // face
+                  paint.shader = android.graphics.LinearGradient(95f, 155f, 325f, 520f,
+                      intArrayOf(0xFFE0FBFA.toInt(), 0xFF72B8C8.toInt(), 0xFF24536B.toInt()),
+                      null, android.graphics.Shader.TileMode.CLAMP)
+                  c.drawOval(RectF(94f, 115f, 326f, 535f), paint)
+                  paint.shader = null
+                  paint.color = 0xAA7CEBFA.toInt()
+                  paint.style = Paint.Style.STROKE
+                  paint.strokeWidth = 2f
+                  c.drawOval(RectF(94f, 115f, 326f, 535f), paint)
+                  paint.style = Paint.Style.FILL
+
+                  // eye sockets and animated eyes
+                  paint.color = 0xFF16465C.toInt()
+                  c.drawOval(RectF(112f, 250f, 194f, 315f), paint)
+                  c.drawOval(RectF(226f, 250f, 308f, 315f), paint)
+                  val eyeHeight = 1f - blink * .92f
+                  for (x in floatArrayOf(153f, 267f)) {
+                      c.save()
+                      c.scale(1f, eyeHeight.coerceAtLeast(.06f), x, 282f)
+                      paint.color = 0xFFE4FFFF.toInt()
+                      c.drawOval(RectF(x - 27f, 264f, x + 27f, 300f), paint)
+                      paint.shader = android.graphics.RadialGradient(x, 282f, 20f,
+                          intArrayOf(0xFFB7FFFF.toInt(), 0xFF19C9F0.toInt(), 0xFF073C72.toInt()),
+                          null, android.graphics.Shader.TileMode.CLAMP)
+                      c.drawCircle(x, 282f, 19f, paint)
+                      paint.shader = null
+                      paint.color = Color.BLACK
+                      c.drawCircle(x, 282f, 8f, paint)
+                      paint.color = Color.WHITE
+                      c.drawCircle(x - 5f, 276f, 4f, paint)
+                      c.restore()
+                  }
+
+                  // brows, nose, lips
+                  paint.color = 0xFF17445A.toInt()
+                  paint.strokeWidth = 7f
+                  paint.strokeCap = Paint.Cap.ROUND
+                  c.drawLine(119f, 245f, 184f, 242f, paint)
+                  c.drawLine(236f, 242f, 301f, 245f, paint)
+                  paint.color = 0x8879F2FF.toInt()
+                  paint.strokeWidth = 2f
+                  c.drawLine(210f, 300f, 198f, 375f, paint)
+                  c.drawLine(198f, 375f, 211f, 383f, paint)
+                  paint.color = 0xFF713E62.toInt()
+                  c.drawOval(RectF(178f, 418f, 242f, 445f), paint)
+                  paint.color = 0xFFFFB8D5.toInt()
+                  c.drawLine(184f, 431f, 236f, 431f, paint)
+
+                  // cybernetic details
+                  paint.color = 0xFF63E8FF.toInt()
+                  paint.strokeWidth = 2f
+                  c.drawLine(103f, 330f, 72f, 350f, paint)
+                  c.drawLine(72f, 350f, 72f, 405f, paint)
+                  c.drawCircle(72f, 405f, 4f, paint)
+                  c.drawLine(317f, 330f, 348f, 350f, paint)
+                  c.drawLine(348f, 350f, 348f, 405f, paint)
+                  c.drawCircle(348f, 405f, 4f, paint)
+                  c.drawLine(118f, 475f, 155f, 510f, paint)
+                  c.drawLine(302f, 475f, 265f, 510f, paint)
+                  c.restore()
+                  paint.style = Paint.Style.FILL
+                  paint.color = 0xFF9CEFFF.toInt()
+                  paint.textAlign = Paint.Align.CENTER
+                  paint.textSize = 17f
+                  c.drawText(status.uppercase(), 210f, 715f, paint)
+                  paint.color = 0xFF547D99.toInt()
+                  paint.textSize = 10f
+                  c.drawText("LOCAL INTELLIGENCE  •  PRIVATE SYSTEM", 210f, 742f, paint)
+                  c.restoreToCount(save)
+              }
+          }
+          KOTLIN
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          s = s.replace("android.view.View.SYSTEM_UI_FLAG_FULLSCREEN\n                      or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION\n                      or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY\n                      or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE",
+                        "android.view.View.SYSTEM_UI_FLAG_FULLSCREEN\n                      or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE")
+          p.write_text(s)
+          print("JODA first-frame renderer installed; immersive navigation hiding disabled for compatibility.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
