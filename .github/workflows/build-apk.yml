@@ -2005,10 +2005,10 @@ jobs:
               fun decide(input: String): Decision {
                   val q = norm(input)
                   val checks = listOf(
-                      Domain.MEMORY to listOf("zapamietaj:", "zapamietaj ", "co pamietasz", "pokaz pamiec", "usun z pamieci"),
+                      Domain.MEMORY to listOf("zapamietaj:", "zapamietaj ", "co pamietasz", "pokaz pamiec", "usun z pamieci", "wyczysc pamiec"),
                       Domain.MATH to listOf("oblicz ", "policz ", "ile wynosi ", "przelicz "),
-                      Domain.PLAN to listOf("zaplanuj ", "rozpisz plan", "przygotuj plan", "harmonogram"),
-                      Domain.DIAGNOSIS to listOf("blad ", "usterka", "nie dziala", "problem z", "diagnostyka", "kod e"),
+                      Domain.PLAN to listOf("zaplanuj ", "rozpisz plan", "przygotuj plan", "harmonogram", "pokaz plany", "lista planow", "wyczysc plany"),
+                      Domain.DIAGNOSIS to listOf("blad ", "usterka", "nie dziala", "problem z", "diagnostyka", "kod e", "pokaz zgloszenia", "historia diagnostyki"),
                       Domain.STATUS to listOf("status jody", "status silnika", "status native"),
                       Domain.HELP to listOf("co potrafisz", "pomoc jody", "funkcje silnika")
                   )
@@ -2032,10 +2032,15 @@ jobs:
 
               private fun memoryCommand(input: String): String {
                   val q = norm(input)
+                  if (q.startsWith("wyczysc pamiec")) {
+                      prefs.edit().remove("facts").apply()
+                      return "Wyczyściłem fakty zapisane w lokalnej pamięci JODY."
+                  }
                   if (q.startsWith("zapamietaj")) {
                       val value = input.substringAfter(':', input.substringAfter(' ')).trim()
                       if (value.length < 3) return "Powiedz: zapamiętaj: i podaj konkretną informację."
                       val data = facts()
+                      if ((0 until data.length()).any { i -> norm(data.optJSONObject(i)?.optString("text").orEmpty()) == norm(value) }) return "Ta informacja jest już zapisana w pamięci JODY."
                       data.put(JSONObject().put("text", value.take(500)).put("time", System.currentTimeMillis()))
                       while (data.length() > 200) data.remove(0)
                       prefs.edit().putString("facts", data.toString()).apply()
@@ -2077,8 +2082,19 @@ jobs:
               }
 
               private fun plan(input: String): String {
-                  val goal = input.substringAfter(':', input.substringAfter(' ')).trim().ifBlank { input.trim() }
+                  val q = norm(input)
                   val tasks = JSONArray(prefs.getString("plans", "[]"))
+                  if (q.contains("wyczysc plany")) {
+                      prefs.edit().remove("plans").apply()
+                      return "Usunąłem wszystkie zapisane plany JODY."
+                  }
+                  if (q.contains("pokaz plany") || q.contains("lista planow")) {
+                      if (tasks.length() == 0) return "Nie ma jeszcze zapisanych planów. Powiedz: zaplanuj: ..."
+                      return "ZAPISANE PLANY JODY:\\n" + (0 until tasks.length()).mapNotNull { tasks.optJSONObject(it) }.mapIndexed { i, item -> (i + 1).toString() + ". " + item.optString("goal") }.joinToString("\\n")
+                  }
+                  val goal = input.substringAfter(':', input.substringAfter(' ')).trim().ifBlank { input.trim() }
+                  if (goal.length < 3) return "Podaj cel, np. zaplanuj: modernizacja kotłowni."
+                  if ((0 until tasks.length()).any { i -> norm(tasks.optJSONObject(i)?.optString("goal").orEmpty()) == norm(goal) }) return "Taki plan jest już zapisany. Powiedz: pokaż plany."
                   tasks.put(JSONObject().put("goal", goal.take(500)).put("created", System.currentTimeMillis()))
                   while (tasks.length() > 30) tasks.remove(0)
                   prefs.edit().putString("plans", tasks.toString()).apply()
@@ -2093,10 +2109,14 @@ jobs:
 
               private fun diagnose(input: String): String {
                   val log = JSONArray(prefs.getString("diagnostics", "[]"))
+                  val q = norm(input)
+                  if (q.contains("pokaz zgloszenia") || q.contains("historia diagnostyki")) {
+                      if (log.length() == 0) return "Nie ma jeszcze zapisanych zgłoszeń diagnostycznych."
+                      return "HISTORIA ZGŁOSZEŃ JODY:\\n" + (0 until log.length()).mapNotNull { log.optJSONObject(it) }.takeLast(20).mapIndexed { i, item -> (i + 1).toString() + ". " + item.optString("text") }.joinToString("\\n")
+                  }
                   log.put(JSONObject().put("text", input.take(700)).put("time", System.currentTimeMillis()))
                   while (log.length() > 50) log.remove(0)
                   prefs.edit().putString("diagnostics", log.toString()).apply()
-                  val q = norm(input)
                   val hasCode = Regex("\\b(e|f|a)[0-9]{1,3}\\b").containsMatchIn(q)
                   val hasModel = Regex("[a-z]{2,}[ -]?[a-z0-9]{2,}").containsMatchIn(q)
                   val questions = mutableListOf<String>()
