@@ -3865,6 +3865,7 @@ jobs:
           s = re.sub(r'private fun addLine\(who: String, text: String\) \{ transcript\.append\([^\n]*\) \}',
 
               r'private fun addLine(who: String, text: String) { if (::transcript.isInitialized) transcript.append("\n" + who + ": " + text + "\n"); if (::jodaFace.isInitialized) jodaFace.setStatus(if (who == "TY") "SŁUCHAM" else "JODA • " + text.take(36)) }', s, count=1)
+              r'private fun addLine(who: String, text: String) { if (::transcript.isInitialized) transcript.append("\n" + who + ": " + text + "\n"); if (::jodaFace.isInitialized) jodaFace.setStatus(if (who == "TY") "SŁUCHAM" else "JODA • " + text.take(36)) }', s, count=1)
           # Drive the 3D avatar mouth from the Activity TTS utterance lifecycle.
           tts_hook = '''
                       tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
