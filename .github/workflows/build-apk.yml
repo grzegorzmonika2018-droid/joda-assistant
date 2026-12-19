@@ -3893,6 +3893,17 @@ jobs:
           ASSET_DIR="$PROJECT_DIR/app/src/main/assets/joda"
           JAVA_DIR="$PROJECT_DIR/app/src/main/java/pl/joda/assistant"
           mkdir -p "$ASSET_DIR"
+          # Serve ES modules and GLB from a secure same-origin HTTPS asset URL.
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path(os.environ["PROJECT_DIR"])/"app/build.gradle.kts"
+          s=p.read_text()
+          dep='implementation("androidx.webkit:webkit:1.12.1")'
+          if dep not in s:
+              s += '\n\ndependencies {\n    '+dep+'\n}\n'
+              p.write_text(s)
+          PY
           # Female Adult 07 Rocketbox avatar: MIT-licensed GLB with ARKit facial morph targets.
           curl -L --fail --retry 3 "https://cdn.jsdelivr.net/gh/927tanmay/react-ai-voice-avatar@avatars-v2/assets/avatars/ananya.glb" -o "$ASSET_DIR/ananya.glb"
           curl -L --fail --retry 3 "https://raw.githubusercontent.com/927tanmay/react-ai-voice-avatar/main/assets/avatars/LICENSE.md" -o "$ASSET_DIR/AVATAR-LICENSE.txt"
@@ -3986,24 +3997,32 @@ jobs:
           import android.content.Context
           import android.graphics.Color
           import android.webkit.WebChromeClient
-          import android.webkit.WebSettings
+          import android.webkit.WebResourceRequest
+          import android.webkit.WebResourceResponse
           import android.webkit.WebView
           import android.webkit.WebViewClient
+          import androidx.webkit.WebViewAssetLoader
 
           class JodaFaceView(context: Context) : WebView(context) {
+              private val assetLoader = WebViewAssetLoader.Builder()
+                  .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(context))
+                  .build()
               init {
                   setBackgroundColor(Color.rgb(3, 11, 23))
                   settings.javaScriptEnabled = true
                   settings.domStorageEnabled = false
-                  settings.allowFileAccess = true
+                  settings.allowFileAccess = false
                   settings.allowContentAccess = false
-                  settings.cacheMode = WebSettings.LOAD_NO_CACHE
                   settings.mediaPlaybackRequiresUserGesture = false
                   webChromeClient = WebChromeClient()
-                  webViewClient = WebViewClient()
+                  webViewClient = object : WebViewClient() {
+                      override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                          return assetLoader.shouldInterceptRequest(request.url)
+                      }
+                  }
                   isVerticalScrollBarEnabled = false
                   isHorizontalScrollBarEnabled = false
-                  loadUrl("file:///android_asset/joda/index.html")
+                  loadUrl("https://appassets.androidplatform.net/assets/joda/index.html")
               }
               fun setStatus(value: String) {
                   post { evaluateJavascript("window.jodaStatus && window.jodaStatus(${org.json.JSONObject.quote(value)})", null) }
@@ -4133,7 +4152,7 @@ jobs:
           s = face.read_text()
           if "JodaDiagnosticsActivity" not in s:
               s = s.replace("import android.content.Context", "import android.content.Context\nimport android.content.Intent", 1)
-              marker = 'loadUrl("file:///android_asset/joda/index.html")'
+              marker = 'loadUrl("https://appassets.androidplatform.net/assets/joda/index.html")'
               if marker not in s:
                   raise SystemExit("Nie znaleziono wywołania loadUrl w JodaFaceView")
               s = s.replace(marker, marker + """
