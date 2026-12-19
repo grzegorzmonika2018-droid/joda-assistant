@@ -3987,58 +3987,62 @@ jobs:
           window.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('status');if(e)e.textContent='JODA • ŁADOWANIE SILNIKA';});
           setTimeout(()=>{if(!window.jodaRendererStarted){const e=document.getElementById('status');if(e&&e.textContent==='JODA • ŁADOWANIE SILNIKA')show3DError('SILNIK 3D NIE WYSTARTOWAŁ','sprawdź moduły Three.js i WebGL');}},8000);
           </script>
-          <script type="module">
-          import * as THREE from './three.module.js';
-          import {GLTFLoader} from './GLTFLoader.js';
-          const stage=document.getElementById('stage'),status=document.getElementById('status');
-          const scene=new THREE.Scene(); scene.background=new THREE.Color(0x030b17);
-          const camera=new THREE.PerspectiveCamera(28,innerWidth/innerHeight,.1,100);
-          camera.position.set(0,1.52,3.8);
-          let renderer;
-          try {
-            renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
-          } catch(error) {
-            status.textContent='BRAK WEBGL • '+String(error.message||error).slice(0,55);
-            throw error;
-          }
-          renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
-          window.jodaRendererStarted=true;
-          renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;
-          renderer.toneMappingExposure=1.15;stage.appendChild(renderer.domElement);
-          scene.add(new THREE.HemisphereLight(0xbdeeff,0x102034,2.1));
-          const key=new THREE.DirectionalLight(0xffe6d4,3.2);key.position.set(-2,3,4);scene.add(key);
-          const rim=new THREE.PointLight(0x21cfff,24,8);rim.position.set(1.7,2.2,-1);scene.add(rim);
-          const fill=new THREE.PointLight(0x347cff,8,7);fill.position.set(-2,1,-1);scene.add(fill);
-          const root=new THREE.Group();scene.add(root);
-          let morphs=[],blinkAt=performance.now()+2400,blinkStart=0,speaking=false,loaded=false;
-          function setMorph(names,value){for(const m of morphs){const d=m.morphTargetDictionary||{},a=m.morphTargetInfluences||[];for(const n of names){const i=d[n];if(i!==undefined)a[i]=value;}}}
-          window.jodaStatus=(v)=>{status.textContent=String(v||'JODA').toUpperCase()};
-          window.jodaSpeaking=(v)=>{speaking=!!v};
-          new GLTFLoader().load('./ananya.glb',g=>{
-            const model=g.scene;root.add(model);
-            const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
-            const scale=2.25/Math.max(size.y,0.01);model.scale.setScalar(scale);
-            model.position.set(-center.x*scale,-center.y*scale-0.18,-center.z*scale);
-            camera.position.set(0,0.12,Math.max(2.4,size.z*scale*2.35));
-            camera.lookAt(0,0.05,0);
-            model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary)morphs.push(o)});
-            if(!morphs.length){status.textContent='MODEL BEZ MORPH TARGETS';return}
-            loaded=true;status.textContent='JODA • GOTOWA OFFLINE';
-          },undefined,e=>{console.error(e);status.textContent='BŁĄD MODELU 3D'});
-          const clock=new THREE.Clock();
-          function frame(now){
-            requestAnimationFrame(frame);const t=clock.getElapsedTime();
-            if(loaded){
-              root.rotation.y=Math.sin(t*.42)*.045;root.rotation.x=Math.sin(t*.31)*.012;
-              if(!blinkStart&&now>=blinkAt){blinkStart=now;blinkAt=now+2800+(Math.random()*1800)}
-              let blink=0;if(blinkStart){const q=Math.min(1,(now-blinkStart)/170);blink=Math.sin(q*Math.PI);if(q>=1)blinkStart=0}
-              setMorph(['eyeBlinkLeft','eyeBlinkRight'],blink);
-              setMorph(['jawOpen','mouthOpen'],speaking?(0.10+Math.abs(Math.sin(t*9))*.18):0);
-              setMorph(['mouthSmileLeft','mouthSmileRight'],speaking ? .08 : 0);
-            }
-            renderer.render(scene,camera);
-          }requestAnimationFrame(frame);
-          addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+          <script>
+          (async function startJoda3D(){
+            const status=document.getElementById('status'),stage=document.getElementById('stage');
+            const fail=(label,error)=>{const detail=error&&((error.stack||error.message)||String(error))||'brak szczegółów';status.textContent=(label+' • '+String(detail)).slice(0,150);};
+            try {
+              status.textContent='JODA • TEST MODUŁÓW 3D';
+              const THREE=await import('./three.module.js');
+              status.textContent='JODA • THREE.JS OK';
+              const loaded=await import('./GLTFLoader.js');
+              const GLTFLoader=loaded.GLTFLoader;
+              const scene=new THREE.Scene();scene.background=new THREE.Color(0x030b17);
+              const camera=new THREE.PerspectiveCamera(28,innerWidth/innerHeight,.1,100);
+              camera.position.set(0,1.52,3.8);
+              let renderer;
+              try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'}); }
+              catch(error){fail('WEBGL NIEDOSTĘPNY',error);return;}
+              renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+              renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+              stage.appendChild(renderer.domElement);window.jodaRendererStarted=true;
+              scene.add(new THREE.HemisphereLight(0xbdeeff,0x102034,2.1));
+              const key=new THREE.DirectionalLight(0xffe6d4,3.2);key.position.set(-2,3,4);scene.add(key);
+              const rim=new THREE.PointLight(0x21cfff,24,8);rim.position.set(1.7,2.2,-1);scene.add(rim);
+              const fill=new THREE.PointLight(0x347cff,8,7);fill.position.set(-2,1,-1);scene.add(fill);
+              const root=new THREE.Group();scene.add(root);
+              let morphs=[],blinkAt=performance.now()+2400,blinkStart=0,speaking=false,loadedModel=false;
+              function setMorph(names,value){for(const m of morphs){const d=m.morphTargetDictionary||{},v=m.morphTargetInfluences||[];for(const n of names){const i=d[n];if(i!==undefined)v[i]=value;}}}
+              window.jodaStatus=v=>{status.textContent=String(v||'JODA').toUpperCase()};
+              window.jodaSpeaking=v=>{speaking=!!v};
+              status.textContent='JODA • ŁADOWANIE TWARZY';
+              new GLTFLoader().load('./ananya.glb',g=>{
+                const model=g.scene;root.add(model);
+                const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+                const scale=2.25/Math.max(size.y,.01);model.scale.setScalar(scale);
+                model.position.set(-center.x*scale,-center.y*scale-.18,-center.z*scale);
+                camera.position.set(0,.12,Math.max(2.4,size.z*scale*2.35));camera.lookAt(0,.05,0);
+                model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary)morphs.push(o)});
+                if(!morphs.length){status.textContent='MODEL 3D BEZ MIMIKI';return;}
+                loadedModel=true;status.textContent='JODA • GOTOWA OFFLINE';
+              },undefined,e=>fail('BŁĄD POBIERANIA MODELU GLB',e));
+              const clock=new THREE.Clock();
+              function frame(now){
+                requestAnimationFrame(frame);const t=clock.getElapsedTime();
+                if(loadedModel){
+                  root.rotation.y=Math.sin(t*.42)*.045;root.rotation.x=Math.sin(t*.31)*.012;
+                  if(!blinkStart&&now>=blinkAt){blinkStart=now;blinkAt=now+2800+Math.random()*1800;}
+                  let blink=0;if(blinkStart){const q=Math.min(1,(now-blinkStart)/170);blink=Math.sin(q*Math.PI);if(q>=1)blinkStart=0;}
+                  setMorph(['eyeBlinkLeft','eyeBlinkRight'],blink);
+                  setMorph(['jawOpen','mouthOpen'],speaking?.10+Math.abs(Math.sin(t*9))*.18:0);
+                  setMorph(['mouthSmileLeft','mouthSmileRight'],speaking?.08:0);
+                }
+                renderer.render(scene,camera);
+              }
+              requestAnimationFrame(frame);
+              addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+            } catch(error) { fail('BŁĄD STARTU SILNIKA 3D',error); }
+          })();
           </script></body></html>
           HTML
           cat > "$JAVA_DIR/JodaFaceView.kt" <<'KOTLIN'
