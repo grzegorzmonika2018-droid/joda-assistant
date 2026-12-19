@@ -136,7 +136,7 @@ jobs:
           ]
           for permission in permissions:
               if permission not in s:
-                  s = re.sub(r'(<application\b)', lambda match: f'    <uses-permission android:name="{permission}" />\n{match.group(1)}', s, count=1)
+              m = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + activity, m, count=1)
           service = '<service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="false" />'
           if 'android:name=".WakeWordService"' not in s:
               s = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + service, s, count=1)
@@ -4132,12 +4132,14 @@ jobs:
           s = face.read_text()
           if "JodaDiagnosticsActivity" not in s:
               s = s.replace("import android.content.Context", "import android.content.Context\nimport android.content.Intent", 1)
-              marker = "                  loadUrl(\"file:///android_asset/joda/index.html\")"
+              marker = 'loadUrl("file:///android_asset/joda/index.html")'
               if marker not in s:
-                  raise SystemExit("Nie znaleziono miejsca podpięcia diagnostyki w JodaFaceView")
+                  raise SystemExit("Nie znaleziono wywołania loadUrl w JodaFaceView")
               s = s.replace(marker, marker + """
                   setOnLongClickListener {
                       context.startActivity(Intent(context, JodaDiagnosticsActivity::class.java))
+                      true
+                  }""", 1)
                       true
                   }""", 1)
               face.write_text(s)
