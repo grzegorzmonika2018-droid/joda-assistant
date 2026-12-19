@@ -2627,9 +2627,9 @@ jobs:
           native = src / "JodaNativeEngine.kt"
           ns = native.read_text()
           if "fun unknown(input: String): String" not in ns:
-              anchor = "              private fun help(): String ="
+              anchor = "private fun help(): String ="
               if anchor not in ns: raise SystemExit("Nie znaleziono miejsca na odpowiedź natywnego silnika")
-              method = '''              fun unknown(input: String): String {
+              method = '''    fun unknown(input: String): String {
                   val q = norm(input)
                   return when {
                       q in listOf("czesc", "hej", "witaj", "dzien dobry", "dobry wieczor") ->
