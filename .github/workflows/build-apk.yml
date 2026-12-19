@@ -3946,6 +3946,23 @@ jobs:
               raise SystemExit("Bare Three.js import remains in GLTFLoader")
           print("GLTFLoader uses an explicit local Three.js module URL.")
           PY
+          # Create one classic-script bundle so WebView never has to resolve ES modules.
+          cat > "$ASSET_DIR/joda-bundle-entry.js" <<'JS'
+          import * as THREE from './three.module.js';
+          import { GLTFLoader } from './GLTFLoader.js';
+          export { THREE, GLTFLoader };
+          JS
+          npx --yes esbuild@0.24.2 "$ASSET_DIR/joda-bundle-entry.js" --bundle --format=iife --global-name=Joda3D --platform=browser --target=es2020 --outfile="$ASSET_DIR/joda.bundle.js"
+          test -s "$ASSET_DIR/joda.bundle.js"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda/joda.bundle.js"
+          s=p.read_text()
+          if "import(" in s or "from './three.module.js'" in s:
+              raise SystemExit("Runtime module import remains in bundle")
+          print("Bundled JODA 3D engine:", p.stat().st_size, "bytes")
+          PY
           python3 - <<'PY'
           import json, struct, os
           from pathlib import Path
@@ -3987,16 +4004,17 @@ jobs:
           window.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('status');if(e)e.textContent='JODA • ŁADOWANIE SILNIKA';});
           setTimeout(()=>{if(!window.jodaRendererStarted){const e=document.getElementById('status');if(e&&e.textContent==='JODA • ŁADOWANIE SILNIKA')show3DError('SILNIK 3D NIE WYSTARTOWAŁ','sprawdź moduły Three.js i WebGL');}},8000);
           </script>
+          <script src="./joda.bundle.js"></script>
           <script>
-          (async function startJoda3D(){
+          (function startJoda3D(){
             const status=document.getElementById('status'),stage=document.getElementById('stage');
             const fail=(label,error)=>{const detail=error&&((error.stack||error.message)||String(error))||'brak szczegółów';status.textContent=(label+' • '+String(detail)).slice(0,150);};
             try {
-              status.textContent='JODA • TEST MODUŁÓW 3D';
-              const THREE=await import('./three.module.js');
+              status.textContent='JODA • URUCHAMIAM SCALONY SILNIK 3D';
+              if(!window.Joda3D||!Joda3D.THREE||!Joda3D.GLTFLoader) throw new Error('Nie załadowano joda.bundle.js');
+              const THREE=Joda3D.THREE;
               status.textContent='JODA • THREE.JS OK';
-              const loaded=await import('./GLTFLoader.js');
-              const GLTFLoader=loaded.GLTFLoader;
+              const GLTFLoader=Joda3D.GLTFLoader;
               const scene=new THREE.Scene();scene.background=new THREE.Color(0x030b17);
               const camera=new THREE.PerspectiveCamera(28,innerWidth/innerHeight,.1,100);
               camera.position.set(0,1.52,3.8);
