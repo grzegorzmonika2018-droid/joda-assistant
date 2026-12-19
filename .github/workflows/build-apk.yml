@@ -3074,6 +3074,257 @@ jobs:
           print("On-device Polish speech recognition added; Vosk remains the strictly local fallback.")
           PY
 
+      - name: Restore real offline Qwen3 language model for JODA
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"])
+          src = root / "app/src/main/java/pl/joda/assistant"
+          gradle = root / "app/build.gradle.kts"
+          gs = gradle.read_text()
+          if "com.google.ai.edge.litertlm:litertlm-android" not in gs:
+              gs += '\n\ndependencies {\n    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")\n}\n'
+              gradle.write_text(gs)
+
+          model_code = r"""package pl.joda.assistant
+
+          import android.content.Context
+          import com.google.ai.edge.litertlm.Backend
+          import com.google.ai.edge.litertlm.Contents
+          import com.google.ai.edge.litertlm.Conversation
+          import com.google.ai.edge.litertlm.ConversationConfig
+          import com.google.ai.edge.litertlm.Engine
+          import com.google.ai.edge.litertlm.EngineConfig
+          import java.io.File
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.security.MessageDigest
+
+          /** Genuine on-device Qwen3 inference. Model weights and conversations stay in app-private storage. */
+          object DarekLocalAI {
+              private const val MODEL_NAME = "Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm"
+              private const val MODEL_URL = "https://huggingface.co/litert-community/Qwen3-1.7B/resolve/main/Qwen3-1.7B_dynamic_wi4b32_afp32.litertlm"
+              private const val MIN_MODEL_BYTES = 850L * 1024L * 1024L
+              private const val EXPECTED_SHA256 = "2a72330b504a6596d53a2c00923c57173b10f1b83e6a541213ffec08d1fc5de8"
+              private val lock = Any()
+              private var engine: Engine? = null
+              private var conversation: Conversation? = null
+              private var loadedPath: String? = null
+
+              fun modelFile(context: Context): File =
+                  File(context.applicationContext.filesDir, MODEL_NAME)
+
+              fun isModelDownloaded(context: Context): Boolean =
+                  modelFile(context).let { it.exists() && it.length() >= MIN_MODEL_BYTES }
+
+              fun download(context: Context, onProgress: (Int) -> Unit = {}): Boolean {
+                  val target = modelFile(context)
+                  if (isModelDownloaded(context)) return true
+                  val temp = File(target.parentFile, "$MODEL_NAME.part")
+                  temp.delete()
+                  val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+                      connectTimeout = 30000
+                      readTimeout = 180000
+                      instanceFollowRedirects = true
+                      setRequestProperty("User-Agent", "JODA-Android/1.0")
+                  }
+                  try {
+                      connection.connect()
+                      if (connection.responseCode !in 200..299)
+                          throw IllegalStateException("Serwer modelu zwrócił HTTP " + connection.responseCode)
+                      val total = connection.contentLengthLong
+                      var copied = 0L
+                      val digest = MessageDigest.getInstance("SHA-256")
+                      connection.inputStream.use { input ->
+                          temp.outputStream().buffered().use { output ->
+                              val buffer = ByteArray(1024 * 1024)
+                              while (true) {
+                                  val count = input.read(buffer)
+                                  if (count < 0) break
+                                  output.write(buffer, 0, count)
+                                  digest.update(buffer, 0, count)
+                                  copied += count
+                                  if (total > 0) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
+                              }
+                          }
+                      }
+                      if (copied < MIN_MODEL_BYTES || (total > 0 && copied != total))
+                          throw IllegalStateException("Pobrany model jest niekompletny: " + copied + " bajtów.")
+                      val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
+                      if (!actualHash.equals(EXPECTED_SHA256, true))
+                          throw IllegalStateException("Kontrola SHA-256 modelu nie przeszła. Plik nie zostanie uruchomiony.")
+                      if (target.exists()) target.delete()
+                      if (!temp.renameTo(target))
+                          throw IllegalStateException("Nie udało się zapisać modelu w pamięci aplikacji.")
+                      onProgress(100)
+                      return true
+                  } catch (e: Exception) {
+                      temp.delete()
+                      throw e
+                  } finally {
+                      connection.disconnect()
+                  }
+              }
+
+              fun answer(context: Context, userMessage: String): String = synchronized(lock) {
+                  val app = context.applicationContext
+                  val file = modelFile(app)
+                  require(isModelDownloaded(app)) {
+                      "Najpierw pobierz lokalny model JODY — około 977 MB. Pobieranie wykonuje się jednorazowo."
+                  }
+                  if (conversation == null || loadedPath != file.absolutePath) {
+                      closeLocked()
+                      val config = EngineConfig(
+                          modelPath = file.absolutePath,
+                          backend = Backend.CPU(),
+                          cacheDir = app.cacheDir.absolutePath
+                      )
+                      val created = Engine(config)
+                      created.initialize()
+                      engine = created
+                      val corePrompt = DarekCore(app).promptWithMemory()
+                      val brainPrompt = JodaBrain(app).enrich(userMessage)
+                      val system = corePrompt + "\n\n" + brainPrompt +
+                          "\n\nOdpowiadaj naturalną, poprawną polszczyzną. Nie udawaj dostępu do danych, których nie masz. " +
+                          "Przy pytaniach technicznych jasno oddzielaj fakty od przypuszczeń i nie zgaduj parametrów bezpieczeństwa."
+                      conversation = created.createConversation(
+                          ConversationConfig(systemInstruction = Contents.of(system))
+                      )
+                      loadedPath = file.absolutePath
+                  }
+                  checkNotNull(conversation).sendMessage(userMessage).toString().trim()
+              }
+
+              private fun closeLocked() {
+                  try { conversation?.close() } catch (_: Exception) {}
+                  conversation = null
+                  try { engine?.close() } catch (_: Exception) {}
+                  engine = null
+                  loadedPath = null
+              }
+          }
+          """
+          (src / "DarekLocalAI.kt").write_text(model_code)
+
+          activity = src / "MainActivity.kt"
+          a = activity.read_text()
+          # Restore a real model-download control in the existing futuristic UI.
+          a = a.replace('action("↓  JODA NATIVE • OFFLINE", true) { showNativeStatus() }',
+                        'action("↓  POBIERZ MODEL AI", true) { downloadLocalModel() }')
+          a = a.replace('action("JODA NATIVE • OFFLINE", true) { showNativeStatus() }',
+                        'action("↓  POBIERZ MODEL AI", true) { downloadLocalModel() }')
+          if 'private fun downloadLocalModel()' not in a:
+              anchor = 'private fun askAi(message: String)'
+              pos = a.find(anchor)
+              if pos < 0: raise SystemExit("Nie znaleziono askAi w MainActivity")
+              method = """private fun downloadLocalModel() {
+                  if (DarekLocalAI.isModelDownloaded(this)) {
+                      addLine("JODA", "Lokalny model Qwen3 1.7B jest już zapisany w telefonie.")
+                      return
+                  }
+                  addLine("JODA", "Pobieram model językowy Qwen3 1.7B. To jednorazowo około 977 MB. Rozmowy po pobraniu będą działały offline.")
+                  send.isEnabled = false
+                  executor.execute {
+                      try {
+                          DarekLocalAI.download(this) { percent ->
+                              runOnUiThread { send.text = "Model " + percent + "%" }
+                          }
+                          runOnUiThread {
+                              send.isEnabled = true
+                              send.text = "➤"
+                              addLine("JODA", "Model pobrany i sprawdzony sumą SHA-256. Inicjalizuję go przy pierwszej rozmowie.")
+                              speak("Mój lokalny model językowy jest gotowy.")
+                          }
+                      } catch (e: Exception) {
+                          runOnUiThread {
+                              send.isEnabled = true
+                              send.text = "➤"
+                              addLine("JODA", "Nie udało się pobrać modelu: " + (e.message ?: "sprawdź internet i wolne miejsce"))
+                          }
+                      }
+                  }
+              }
+
+              """
+              a = a[:pos] + method + a[pos:]
+          # Route typed chat through native deterministic tools first, then real local LLM.
+          start = a.find('private fun askAi(message: String)')
+          end = a.find('private fun ensureWakePermissionsAndStart()', start)
+          if start < 0 or end < 0: raise SystemExit("Nie znaleziono granic askAi")
+          ask = """private fun askAi(message: String) {
+                  addLine("TY", message)
+                  send.isEnabled = false
+                  send.text = "JODA myśli…"
+                  executor.execute {
+                      try {
+                          val native = JodaNativeEngine(this).respond(message)
+                          val reply = native ?: if (DarekLocalAI.isModelDownloaded(this))
+                              DarekLocalAI.answer(this, message)
+                          else JodaNativeEngine(this).unknown(message) + "\\n\\nAby włączyć swobodną rozmowę offline, pobierz model przyciskiem „POBIERZ MODEL AI”."
+                          runOnUiThread {
+                              addLine("JODA", reply)
+                              speak(reply)
+                              send.isEnabled = true
+                              send.text = "➤"
+                          }
+                      } catch (e: Exception) {
+                          runOnUiThread {
+                              val detail = e.message ?: "Nie udało się uruchomić lokalnego modelu."
+                              addLine("JODA", detail)
+                              speak(detail)
+                              send.isEnabled = true
+                              send.text = "➤"
+                          }
+                      }
+                  }
+              }
+
+              """
+          a = a[:start] + ask + a[end:]
+          activity.write_text(a)
+
+          # The always-on voice path uses exactly the same local model after native actions.
+          service = src / "WakeWordService.kt"
+          w = service.read_text()
+          old = 'val reply = local ?: JodaNativeEngine(this).respond(message) ?: JodaNativeEngine(this).unknown(message)'
+          new = '''val native = local ?: JodaNativeEngine(this).respond(message)
+                          val reply = native ?: if (DarekLocalAI.isModelDownloaded(this))
+                              DarekLocalAI.answer(this, message)
+                          else JodaNativeEngine(this).unknown(message) + "\\n\\nPobierz model AI offline w aplikacji, aby prowadzić swobodną rozmowę. "'''
+          if old in w:
+              w = w.replace(old, new, 1)
+          elif 'DarekLocalAI.answer(this, message)' not in w:
+              # Also handle the earlier service shape where local was not yet combined.
+              old2 = 'val reply = JodaNativeEngine(this).respond(message) ?: JodaNativeEngine(this).unknown(message)'
+              if old2 not in w: raise SystemExit("Nie znaleziono ścieżki odpowiedzi głosowej do podłączenia modelu")
+              w = w.replace(old2, 'val native = JodaNativeEngine(this).respond(message)\n                          val reply = native ?: if (DarekLocalAI.isModelDownloaded(this)) DarekLocalAI.answer(this, message) else JodaNativeEngine(this).unknown(message) + "\\n\\nPobierz model AI offline w aplikacji."', 1)
+          service.write_text(w)
+
+          print("Qwen3 local inference, verified model download, typed chat and wake-word voice path restored.")
+          PY
+
+          # Audit the real language model and verify that no cloud endpoint is used.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root = Path(os.environ["PROJECT_DIR"])
+          src = root / "app/src/main/java/pl/joda/assistant"
+          gradle = root / "app/build.gradle.kts"
+          required = {
+              "LiteRT-LM Android dependency": "com.google.ai.edge.litertlm:litertlm-android" in gradle.read_text(),
+              "Qwen3 runtime": "EngineConfig" in (src / "DarekLocalAI.kt").read_text(),
+              "verified model download": "EXPECTED_SHA256" in (src / "DarekLocalAI.kt").read_text(),
+              "typed chat uses local model": "DarekLocalAI.answer(this, message)" in (src / "MainActivity.kt").read_text(),
+              "voice path uses local model": "DarekLocalAI.answer(this, message)" in (src / "WakeWordService.kt").read_text(),
+          }
+          for label, ok in required.items(): print(("OK   " if ok else "FAIL ") + label)
+          if not all(required.values()): raise SystemExit("Audyt integracji lokalnego LLM nie przeszedł")
+          if any(x in (src / "MainActivity.kt").read_text() + (src / "WakeWordService.kt").read_text()
+                 for x in ["generativelanguage.googleapis.com", "Gemini", "gemini_key"]):
+              raise SystemExit("Wykryto endpoint chmurowy — przerwano budowanie")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
