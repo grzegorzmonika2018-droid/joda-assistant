@@ -2896,13 +2896,16 @@ jobs:
           perm_anchor = "override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {"
           if perm_anchor not in s: raise SystemExit("Nie znaleziono obsługi zgód Androida")
           if "requestCode == requestJodaLocation" not in s:
-              end = s.find("\n              }", s.find(perm_anchor))
-              if end < 0: raise SystemExit("Nie znaleziono końca obsługi uprawnień")
-              s = s[:end] + '''
-                  else if (requestCode == requestJodaLocation) {
+              permission_end = "                  }\\n              }\\n\\n              @Deprecated"
+              if permission_end not in s: raise SystemExit("Nie znaleziono stabilnego końca obsługi zgód")
+              location_branch = """                  } else if (requestCode == requestJodaLocation) {
                       if (grantResults.any { it == PackageManager.PERMISSION_GRANTED }) showLastKnownLocation()
                       else addLine("JODA", "Nie mam zgody na lokalizację. Nie odczytuję jej.")
-                  }''' + s[end:]
+                  }
+              }
+
+              @Deprecated"""
+              s = s.replace(permission_end, location_branch, 1)
           activity.write_text(s)
 
           manifest = root / "app/src/main/AndroidManifest.xml"
