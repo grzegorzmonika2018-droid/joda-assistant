@@ -3886,6 +3886,136 @@ jobs:
           print("Verified: MainActivity now attaches JodaFaceView as the only visible launch screen.")
           PY
 
+      - name: Install genuine offline JODA 3D avatar
+        run: |
+          set -euo pipefail
+          ASSET_DIR="$PROJECT_DIR/app/src/main/assets/joda"
+          JAVA_DIR="$PROJECT_DIR/app/src/main/java/pl/joda/assistant"
+          mkdir -p "$ASSET_DIR"
+          # Female Adult 07 Rocketbox avatar: MIT-licensed GLB with ARKit facial morph targets.
+          curl -L --fail --retry 3 "https://cdn.jsdelivr.net/gh/927tanmay/react-ai-voice-avatar@avatars-v2/assets/avatars/ananya.glb" -o "$ASSET_DIR/ananya.glb"
+          curl -L --fail --retry 3 "https://raw.githubusercontent.com/927tanmay/react-ai-voice-avatar/main/assets/avatars/LICENSE.md" -o "$ASSET_DIR/AVATAR-LICENSE.txt"
+          # Bundle Three.js and GLTFLoader locally: the face renderer must work without internet.
+          curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" -o "$ASSET_DIR/three.module.js"
+          curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js" -o "$ASSET_DIR/GLTFLoader.js"
+          python3 - <<'PY'
+          import json, struct, os
+          from pathlib import Path
+          p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda/ananya.glb"
+          data=p.read_bytes()
+          if data[:4] != b"glTF": raise SystemExit("Avatar is not a binary glTF file")
+          version,length=struct.unpack_from("<II",data,4)
+          if version != 2 or length != len(data): raise SystemExit("Invalid GLB header")
+          chunk_len,chunk_type=struct.unpack_from("<II",data,12)
+          if chunk_type != 0x4E4F534A: raise SystemExit("GLB JSON chunk missing")
+          doc=json.loads(data[20:20+chunk_len].decode("utf-8"))
+          names=set()
+          for mesh in doc.get("meshes",[]):
+              for target in mesh.get("extras",{}).get("targetNames",[]): names.add(target)
+          for node in doc.get("nodes",[]):
+              for target in node.get("extras",{}).get("targetNames",[]): names.add(target)
+          if not names:
+              raise SystemExit("Avatar GLB has no declared facial morph-target names; refusing a static face build")
+          required={"eyeBlinkLeft","eyeBlinkRight","jawOpen"}
+          missing=required-names
+          if missing: raise SystemExit("Avatar missing required facial targets: "+", ".join(sorted(missing)))
+          print("3D avatar verified; facial targets:", ", ".join(sorted(names)[:20]))
+          PY
+          cat > "$ASSET_DIR/index.html" <<'HTML'
+          <!doctype html>
+          <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <style>
+          *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030b17}
+          #stage{position:absolute;inset:0}canvas{display:block;width:100%;height:100%}
+          #status{position:absolute;bottom:7%;left:0;width:100%;text-align:center;color:#8cecff;font:500 12px system-ui;letter-spacing:3px;text-shadow:0 0 14px #28cfff}
+          #line{position:absolute;bottom:5.5%;left:27%;width:46%;height:1px;background:linear-gradient(90deg,transparent,#3bdcff,transparent)}
+          </style>
+          <script type="importmap">{"imports":{"three":"./three.module.js"}}</script></head>
+          <body><div id="stage"></div><div id="status">JODA • URUCHAMIAM</div><div id="line"></div>
+          <script type="module">
+          import * as THREE from './three.module.js';
+          import {GLTFLoader} from './GLTFLoader.js';
+          const stage=document.getElementById('stage'),status=document.getElementById('status');
+          const scene=new THREE.Scene(); scene.background=new THREE.Color(0x030b17);
+          const camera=new THREE.PerspectiveCamera(28,innerWidth/innerHeight,.1,100);
+          camera.position.set(0,1.52,3.8);
+          const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'});
+          renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
+          renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;
+          renderer.toneMappingExposure=1.15;stage.appendChild(renderer.domElement);
+          scene.add(new THREE.HemisphereLight(0xbdeeff,0x102034,2.1));
+          const key=new THREE.DirectionalLight(0xffe6d4,3.2);key.position.set(-2,3,4);scene.add(key);
+          const rim=new THREE.PointLight(0x21cfff,24,8);rim.position.set(1.7,2.2,-1);scene.add(rim);
+          const fill=new THREE.PointLight(0x347cff,8,7);fill.position.set(-2,1,-1);scene.add(fill);
+          const root=new THREE.Group();scene.add(root);
+          let morphs=[],blinkAt=performance.now()+2400,blinkStart=0,speaking=false,loaded=false;
+          function setMorph(names,value){for(const m of morphs){const d=m.morphTargetDictionary||{},a=m.morphTargetInfluences||[];for(const n of names){const i=d[n];if(i!==undefined)a[i]=value;}}}
+          window.jodaStatus=(v)=>{status.textContent=String(v||'JODA').toUpperCase()};
+          window.jodaSpeaking=(v)=>{speaking=!!v};
+          new GLTFLoader().load('./ananya.glb',g=>{
+            const model=g.scene;root.add(model);
+            const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
+            model.position.sub(center);const scale=2.25/Math.max(size.y,0.01);model.scale.setScalar(scale);
+            model.position.y=-center.y*scale-0.18;
+            camera.position.set(0,0.12,Math.max(2.4,size.z*scale*2.35));
+            camera.lookAt(0,0.05,0);
+            model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary)morphs.push(o)});
+            if(!morphs.length){status.textContent='MODEL BEZ MORPH TARGETS';return}
+            loaded=true;status.textContent='JODA • GOTOWA OFFLINE';
+          },undefined,e=>{console.error(e);status.textContent='BŁĄD MODELU 3D'});
+          const clock=new THREE.Clock();
+          function frame(now){
+            requestAnimationFrame(frame);const t=clock.getElapsedTime();
+            if(loaded){
+              root.rotation.y=Math.sin(t*.42)*.045;root.rotation.x=Math.sin(t*.31)*.012;
+              if(!blinkStart&&now>=blinkAt){blinkStart=now;blinkAt=now+2800+(Math.random()*1800)}
+              let blink=0;if(blinkStart){const q=Math.min(1,(now-blinkStart)/170);blink=Math.sin(q*Math.PI);if(q>=1)blinkStart=0}
+              setMorph(['eyeBlinkLeft','eyeBlinkRight'],blink);
+              setMorph(['jawOpen','mouthOpen'],speaking?(0.10+Math.abs(Math.sin(t*9))*.18):0);
+              setMorph(['mouthSmileLeft','mouthSmileRight'],speaking?.08:0);
+            }
+            renderer.render(scene,camera);
+          }requestAnimationFrame(frame);
+          addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+          </script></body></html>
+          HTML
+          cat > "$JAVA_DIR/JodaFaceView.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.content.Context
+          import android.graphics.Color
+          import android.webkit.WebChromeClient
+          import android.webkit.WebSettings
+          import android.webkit.WebView
+          import android.webkit.WebViewClient
+
+          class JodaFaceView(context: Context) : WebView(context) {
+              init {
+                  setBackgroundColor(Color.rgb(3, 11, 23))
+                  settings.javaScriptEnabled = true
+                  settings.domStorageEnabled = false
+                  settings.allowFileAccess = true
+                  settings.allowContentAccess = false
+                  settings.cacheMode = WebSettings.LOAD_NO_CACHE
+                  settings.mediaPlaybackRequiresUserGesture = false
+                  webChromeClient = WebChromeClient()
+                  webViewClient = WebViewClient()
+                  isVerticalScrollBarEnabled = false
+                  isHorizontalScrollBarEnabled = false
+                  loadUrl("file:///android_asset/joda/index.html")
+              }
+              fun setStatus(value: String) {
+                  val safe = value.replace("\\\\", "\\\\\\\\").replace("'", "\\\\'")
+                  post { evaluateJavascript("window.jodaStatus && window.jodaStatus('$safe')", null) }
+              }
+              fun setSpeaking(value: Boolean) {
+                  post { evaluateJavascript("window.jodaSpeaking && window.jodaSpeaking($value)", null) }
+              }
+          }
+          KOTLIN
+          echo "Installed offline GLB avatar, Three.js runtime and native WebView 3D renderer."
+          echo "Avatar licence: MIT; runtime: Three.js 0.170.0."
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
