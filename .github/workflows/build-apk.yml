@@ -3846,6 +3846,29 @@ jobs:
           print("Startup isolated: face launches without microphone service or model download.")
           PY
 
+      - name: Make animated JODA face the actual launch screen
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          if "private lateinit var jodaFace: JodaFaceView" not in s:
+              s = s.replace("private lateinit var send: Button", "private lateinit var send: Button\\n              private lateinit var jodaFace: JodaFaceView", 1)
+          # Replace the actual Quantum layout root, not the obsolete 'root' identifier.
+          if "setContentView(outer)" not in s:
+              raise SystemExit("Nie znaleziono końcowego setContentView(outer) — przerwano, aby nie publikować starego ekranu.")
+          s = s.replace("setContentView(outer)", """jodaFace = JodaFaceView(this)
+                  window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                  window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                      android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                  setContentView(jodaFace)""", 1)
+          if "setContentView(jodaFace)" not in s:
+              raise SystemExit("Ekran JODA nie został podłączony.")
+          p.write_text(s)
+          print("Verified: MainActivity now attaches JodaFaceView as the only visible launch screen.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
