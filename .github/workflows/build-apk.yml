@@ -3826,6 +3826,26 @@ jobs:
           print("JODA first-frame renderer installed; immersive navigation hiding disabled for compatibility.")
           PY
 
+      - name: Isolate startup crash - launch face before voice services
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          start = s.find("override fun onCreate")
+          end = s.find("override fun onNewIntent", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Nie znaleziono bloku onCreate do diagnostyki")
+          block = s[start:end]
+          block = block.replace("ensureWakePermissionsAndStart()", "// Diagnostyka: nasłuchiwanie uruchomimy dopiero po potwierdzeniu stabilnego startu twarzy.")
+          block = block.replace("startAutomaticModelDownload()", "// Diagnostyka: pobieranie modelu odłożone do czasu potwierdzenia stabilnego startu.")
+          block = block.replace("if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()", "// Diagnostyka: bez uruchamiania usług głosowych podczas pierwszego startu.")
+          s = s[:start] + block + s[end:]
+          p.write_text(s)
+          print("Startup isolated: face launches without microphone service or model download.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
