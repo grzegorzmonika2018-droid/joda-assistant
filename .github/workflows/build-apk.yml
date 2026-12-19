@@ -2859,7 +2859,7 @@ jobs:
                           try { contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText().take(12000) }.orEmpty() } catch (_: Exception) { "" }
                       } else ""
                       val message = if (preview.isNotBlank())
-                          "Otworzyłem wskazany dokument: " + name + ". Podgląd tekstu (maks. 12 000 znaków):\n" + preview
+                          "Otworzyłem wskazany dokument: " + name + ". Podgląd tekstu (maks. 12 000 znaków):\\n" + preview
                       else "Wybrano plik: " + name + " (typ: " + (mime.ifBlank { "nieznany" }) + "). W tej wersji odczyt tekstu jest dostępny dla prostych plików tekstowych i CSV."
                       addLine("JODA", message)
                   }
