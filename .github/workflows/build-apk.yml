@@ -3452,6 +3452,189 @@ jobs:
 
           PY
 
+
+      - name: Install JODA animated face and automatic offline AI setup
+        run: |
+          cat > "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/JodaFaceView.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.content.Context
+          import android.graphics.*
+          import android.view.View
+          import android.os.SystemClock
+          import kotlin.math.*
+
+          class JodaFaceView(context: Context) : View(context) {
+              private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val path = Path()
+              private val cyan = Color.rgb(87, 225, 255)
+              private val pale = Color.rgb(188, 247, 255)
+              private val gold = Color.rgb(232, 205, 132)
+              @Volatile private var status = "JODA • ONLINE"
+              private var blinkAt = SystemClock.uptimeMillis() + 2600
+              private var blinkStart = 0L
+              private var phase = 0f
+
+              fun setStatus(value: String) { status = value; postInvalidate() }
+
+              override fun onDraw(canvas: Canvas) {
+                  super.onDraw(canvas)
+                  val w = width.toFloat(); val h = height.toFloat()
+                  if (w <= 0f || h <= 0f) return
+                  val now = SystemClock.uptimeMillis()
+                  if (now >= blinkAt && blinkStart == 0L) { blinkStart = now; blinkAt = now + 3100 + (now % 1700) }
+                  val blink = if (blinkStart == 0L) 0f else {
+                      val t = ((now - blinkStart) / 230f).coerceIn(0f, 1f)
+                      if (t >= 1f) { blinkStart = 0L; 0f } else sin(t * Math.PI).toFloat()
+                  }
+                  phase = (now % 12000L) / 12000f
+                  canvas.drawColor(Color.rgb(3, 12, 25))
+                  val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                      shader = RadialGradient(w*.5f,h*.43f,w*.62f,intArrayOf(0x4430dfff,0x1820a9ce,0x00102038),null,Shader.TileMode.CLAMP)
+                  }
+                  canvas.drawRect(0f,0f,w,h,glow)
+                  val s = min(w/420f,h/780f)
+                  canvas.save()
+                  canvas.translate((w-420*s)/2f,(h-780*s)/2f)
+                  canvas.scale(s,s)
+                  val drift = sin(phase*2*Math.PI).toFloat()*2.2f
+                  canvas.save()
+                  canvas.rotate(drift,210f,340f)
+                  drawShoulders(canvas)
+                  drawHair(canvas)
+                  drawHead(canvas)
+                  drawFeatures(canvas,blink)
+                  drawCircuits(canvas)
+                  canvas.restore()
+                  p.shader = null
+                  p.color = 0xFF8DEBFF.toInt(); p.textAlign=Paint.Align.CENTER; p.textSize=13f; p.letterSpacingSafe()
+                  canvas.drawText(status.uppercase(),210f,690f,p)
+                  p.color = 0x668DEBFF; p.strokeWidth=1f
+                  canvas.drawLine(92f,710f,328f,710f,p)
+                  p.color = 0xFF668FA8.toInt(); p.textSize=9f
+                  canvas.drawText("LOCAL INTELLIGENCE  •  PRIVATE SYSTEM",210f,730f,p)
+                  canvas.restore()
+                  postInvalidateOnAnimation()
+              }
+
+              private fun Paint.letterSpacingSafe() {}
+              private fun drawShoulders(c:Canvas) {
+                  p.shader=LinearGradient(80f,520f,350f,690f, intArrayOf(0xFF12364B.toInt(),0xFF6CCBDD.toInt(),0xFF102C40.toInt()),null,Shader.TileMode.CLAMP)
+                  path.reset(); path.moveTo(170f,480f); path.lineTo(250f,480f); path.lineTo(274f,545f)
+                  path.cubicTo(330f,558f,385f,585f,408f,650f); path.lineTo(408f,690f); path.lineTo(12f,690f)
+                  path.lineTo(12f,650f); path.cubicTo(35f,585f,90f,558f,146f,545f); path.close()
+                  c.drawPath(path,p); p.shader=null
+                  p.color=0xFF69DFF4.toInt(); p.style=Paint.Style.STROKE; p.strokeWidth=1.5f
+                  c.drawLine(210f,515f,210f,670f,p); p.style=Paint.Style.FILL
+              }
+              private fun drawHair(c:Canvas) {
+                  p.shader=LinearGradient(85f,70f,335f,420f, intArrayOf(0xFF071A2C.toInt(),0xFF16445B.toInt(),0xFF061523.toInt()),null,Shader.TileMode.CLAMP)
+                  path.reset(); path.moveTo(76f,330f); path.cubicTo(48f,220f,58f,86f,178f,55f)
+                  path.cubicTo(260f,5f,368f,92f,352f,230f); path.cubicTo(385f,330f,340f,470f,300f,520f)
+                  path.lineTo(112f,520f); path.cubicTo(62f,460f,42f,390f,76f,330f); path.close()
+                  c.drawPath(path,p); p.shader=null
+                  p.color=0xAA53D9F4.toInt(); p.style=Paint.Style.STROKE; p.strokeWidth=2f
+                  for(i in 0..8){ val x=95f+i*25f; path.reset(); path.moveTo(x,320f); path.cubicTo(x-45f,190f,x+70f,75f,x+170f,86f); c.drawPath(path,p) }
+                  p.style=Paint.Style.FILL
+              }
+              private fun drawHead(c:Canvas) {
+                  p.shader=LinearGradient(95f,180f,330f,520f,intArrayOf(0xFFB8F4F7.toInt(),0xFF4F9EBA.toInt(),0xFF1A4965.toInt()),null,Shader.TileMode.CLAMP)
+                  path.reset(); path.moveTo(91f,250f); path.cubicTo(88f,145f,150f,104f,226f,112f)
+                  path.cubicTo(311f,115f,340f,185f,329f,278f); path.lineTo(314f,410f)
+                  path.cubicTo(302f,486f,258f,535f,207f,535f); path.cubicTo(153f,530f,112f,481f,103f,411f); path.close()
+                  c.drawPath(path,p); p.shader=null
+                  p.color=0x8868E9FA.toInt(); p.style=Paint.Style.STROKE; p.strokeWidth=2f; c.drawPath(path,p); p.style=Paint.Style.FILL
+                  p.color=0x4436DDFB; c.drawOval(86f,250f,124f,355f,p); c.drawOval(300f,250f,340f,355f,p)
+              }
+              private fun drawFeatures(c:Canvas,blink:Float) {
+                  // Eyes, brows, nose and lips have layered highlights to give the face depth.
+                  p.color=0xFF17445A.toInt()
+                  path.reset(); path.moveTo(112f,286f); path.quadTo(153f,248f,190f,282f); path.quadTo(151f,320f,112f,286f); c.drawPath(path,p)
+                  path.reset(); path.moveTo(226f,282f); path.quadTo(270f,246f,309f,282f); path.quadTo(270f,320f,226f,282f); c.drawPath(path,p)
+                  val eyeScale=(1f-blink*.92f).coerceAtLeast(.07f)
+                  for(x in listOf(153f,269f)) {
+                      c.save(); c.scale(1f,eyeScale,x,284f)
+                      p.color=0xFFBDFBFF.toInt(); c.drawOval(x-25f,267f,x+25f,301f,p)
+                      p.shader=RadialGradient(x,284f,19f,intArrayOf(0xFF8FFFFF.toInt(),0xFF16BCEB.toInt(),0xFF073C72.toInt()),null,Shader.TileMode.CLAMP)
+                      c.drawCircle(x,284f,18f,p); p.shader=null
+                      p.color=Color.BLACK; c.drawCircle(x+1f,284f,8f,p)
+                      p.color=Color.WHITE; c.drawCircle(x-5f,277f,4f,p)
+                      c.restore()
+                  }
+                  p.color=0xFF17445A.toInt(); p.strokeWidth=7f; p.strokeCap=Paint.Cap.ROUND
+                  c.drawLine(119f,255f,181f,250f,p); c.drawLine(239f,250f,300f,255f,p)
+                  p.color=0x6681F4FF; p.strokeWidth=2f
+                  path.reset(); path.moveTo(210f,290f); path.cubicTo(198f,330f,192f,358f,210f,366f); path.quadTo(222f,371f,232f,363f); c.drawPath(path,p)
+                  p.color=0xFF163F58.toInt(); path.reset(); path.moveTo(169f,421f); path.quadTo(210f,402f,252f,421f); path.quadTo(210f,453f,169f,421f); c.drawPath(path,p)
+                  p.color=0xFF8CEBFA.toInt(); p.style=Paint.Style.STROKE; p.strokeWidth=1.4f
+                  path.reset(); path.moveTo(170f,420f); path.quadTo(210f,434f,252f,420f); c.drawPath(path,p); p.style=Paint.Style.FILL
+              }
+              private fun drawCircuits(c:Canvas) {
+                  p.color=0xAA54E6F8.toInt(); p.strokeWidth=1.2f; p.style=Paint.Style.STROKE
+                  val lines=arrayOf(
+                      floatArrayOf(103f,320f,130f,338f,130f,380f,153f,396f),
+                      floatArrayOf(315f,310f,292f,332f,292f,370f,270f,390f),
+                      floatArrayOf(126f,220f,151f,235f,151f,250f),
+                      floatArrayOf(294f,218f,275f,235f,275f,250f),
+                      floatArrayOf(175f,470f,175f,495f,195f,510f),
+                      floatArrayOf(245f,470f,245f,495f,225f,510f)
+                  )
+                  for(a in lines){ val q=Path(); q.moveTo(a[0],a[1]); var i=2; while(i<a.size){q.lineTo(a[i],a[i+1]);i+=2}; c.drawPath(q,p); c.drawCircle(a[a.size-2],a[a.size-1],3f,p) }
+                  p.style=Paint.Style.FILL
+                  p.shader=RadialGradient(210f,190f,125f,intArrayOf(0x223DFFFF,0x003DFFFF),null,Shader.TileMode.CLAMP)
+                  c.drawCircle(210f,190f,125f,p); p.shader=null
+              }
+          }
+          KOTLIN
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import os
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          main = root / "MainActivity.kt"
+          s = main.read_text()
+          if "private lateinit var jodaFace: JodaFaceView" not in s:
+              s = s.replace("private lateinit var send: Button", "private lateinit var send: Button\n              private lateinit var jodaFace: JodaFaceView", 1)
+          if "startAutomaticModelDownload()" not in s:
+              s = s.replace("ensureWakePermissionsAndStart()", "ensureWakePermissionsAndStart()\n                  startAutomaticModelDownload()", 1)
+          s = s.replace("setContentView(root)", """window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                  window.decorView.systemUiVisibility = (android.view.View.SYSTEM_UI_FLAG_FULLSCREEN
+                      or android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                      or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                      or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+                  jodaFace = JodaFaceView(this)
+                  setContentView(jodaFace)""", 1)
+          if "private fun startAutomaticModelDownload()" not in s:
+              marker = "private fun buildUi()"
+              pos = s.find(marker)
+              if pos < 0: raise SystemExit("Nie znaleziono buildUi")
+              method = """private fun startAutomaticModelDownload() {
+                  if (DarekLocalAI.isModelDownloaded(this)) {
+                      jodaFace.setStatus("JODA • GOTOWA OFFLINE")
+                      return
+                  }
+                  jodaFace.setStatus("POBIERAM MÓZG AI • 0%")
+                  executor.execute {
+                      try {
+                          DarekLocalAI.download(this) { percent ->
+                              runOnUiThread { jodaFace.setStatus("POBIERAM MÓZG AI • " + percent + "%") }
+                          }
+                          runOnUiThread {
+                              jodaFace.setStatus("JODA • GOTOWA OFFLINE")
+                              speak("Jestem gotowa. Mój mózg działa już lokalnie.")
+                          }
+                      } catch (e: Exception) {
+                          runOnUiThread { jodaFace.setStatus("BRAK POBRANIA AI • SPRAWDŹ INTERNET") }
+                      }
+                  }
+              }
+
+              """
+              s = s[:pos] + method + s[pos:]
+          main.write_text(s)
+          print("Installed full-screen animated JODA face and automatic first-run Qwen download.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
