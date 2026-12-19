@@ -2720,11 +2720,13 @@ jobs:
           anchor = "              fun memoryForContext(limit: Int = 12): List<MemoryItem> ="
           methods = '''              /** Opens a user-requested web search in the browser; it never scrapes or submits data. */
               private fun openWebSearch(message: String): String {
-                  val query = message
-                      .replace(Regex("(?i)^wyszukaj\\s+"), "")
-                      .replace(Regex("(?i)^znajdz w internecie\\s+"), "")
-                      .replace(Regex("(?i)^znajdź w internecie\\s+"), "")
-                      .trim()
+                  val lower = message.lowercase(Locale.ROOT)
+                  val query = when {
+                      lower.startsWith("wyszukaj ") -> message.substringAfter(" ")
+                      lower.startsWith("znajdz w internecie ") -> message.substringAfter("internecie ")
+                      lower.startsWith("znajdź w internecie ") -> message.substringAfter("internecie ")
+                      else -> message
+                  }.trim()
                   if (query.isBlank()) return "Powiedz, czego mam poszukać w internecie."
                   return try {
                       val encoded = java.net.URLEncoder.encode(query, "UTF-8")
