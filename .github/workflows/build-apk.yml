@@ -2179,10 +2179,15 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/DarekCore.kt"
           s = p.read_text()
-          match = re.search(r'(fun handleLocalCommand\\(message: String\\): String\\? \\{\\s*\\n)', s)
-          if not match: raise SystemExit("Nie znaleziono routera DarekCore")
+          marker = "fun handleLocalCommand("
+          start = s.find(marker)
+          if start < 0: raise SystemExit("Nie znaleziono routera DarekCore")
+          brace = s.find("{", start)
+          if brace < 0: raise SystemExit("Nie znaleziono początku funkcji")
+          insert = s.find("\\n", brace) + 1
+          if insert == 0: raise SystemExit("Nie znaleziono końca linii funkcji")
           if "JodaNativeEngine(context).respond(message)" not in s:
-              s = s[:match.end()] + "        JodaNativeEngine(context).respond(message)?.let { return it }\\n" + s[match.end():]
+              s = s[:insert] + "        JodaNativeEngine(context).respond(message)?.let { return it }\\n" + s[insert:]
           p.write_text(s)
           print("Independent native reasoning engine connected.")
           PY
