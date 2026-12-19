@@ -135,8 +135,9 @@ jobs:
               "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
           ]
           for permission in permissions:
-              if permission not in s:
-              m = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + activity, m, count=1)
+              tag = f'<uses-permission android:name="{permission}" />'
+              if tag not in s:
+                  s = re.sub(r'(<manifest\b[^>]*>)', r'\1\n    ' + tag, s, count=1)
           service = '<service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="false" />'
           if 'android:name=".WakeWordService"' not in s:
               s = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + service, s, count=1)
@@ -4140,14 +4141,12 @@ jobs:
                       context.startActivity(Intent(context, JodaDiagnosticsActivity::class.java))
                       true
                   }""", 1)
-                      true
-                  }""", 1)
               face.write_text(s)
           manifest = root / "app/src/main/AndroidManifest.xml"
           m = manifest.read_text()
           activity = '<activity android:name=".JodaDiagnosticsActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" />'
           if "JodaDiagnosticsActivity" not in m:
-              m = re.sub(r'(<application\\b[^>]*>)', r'\\1\\n        ' + activity, m, count=1)
+              m = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + activity, m, count=1)
               if "JodaDiagnosticsActivity" not in m:
                   raise SystemExit("Nie udało się dodać aktywności diagnostycznej do manifestu")
               manifest.write_text(m)
