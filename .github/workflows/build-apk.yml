@@ -3335,30 +3335,29 @@ jobs:
           root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
           main = root / "MainActivity.kt"
           s = main.read_text()
-          # Remove the manual microphone control; voice interaction is wake-word driven.
-          s, n = re.subn(r'^\\s*val mic = Button\\(this\\)\\.apply \\{ text = "🎙 Powiedz polecenie \\(offline\\)"; setOnClickListener \\{ listen\\(\\) \\} \\}\\n', '', s, count=1, flags=re.M)
-          if n == 0:
-              s, n = re.subn(r'^\\s*val mic = Button\\(this\\).*\\n', '', s, count=1, flags=re.M)
+          # Remove the manual microphone control and its handler.
+          s, n = re.subn(r'^\s*val mic = Button\(this\).*\n', '', s, count=1, flags=re.M)
           s = s.replace('root.addView(input); root.addView(send); root.addView(mic);', 'root.addView(input); root.addView(send);')
           s = s.replace('if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()', '')
           s = s.replace('if (intent.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()', '')
-          s, _ = re.subn(r'\\n              private fun startVoiceAfterWake\\(\\) \\{.*?\\n              \\}\\n', '\\n', s, count=1, flags=re.S)
-          # The service itself transitions from wake-word detection to command capture.
-          # Do not start a second recognizer from the Activity.
-          s, _ = re.subn(r'\\n              private fun listen\\(\\) \\{.*?\\n              \\}\\n', '\\n', s, count=1, flags=re.S)
+          s, _ = re.subn(r'\n\s*private fun startVoiceAfterWake\(\) \{.*?\n\s*\}\n', '\n', s, count=1, flags=re.S)
+          # The foreground service already detects the wake word and captures the command.
+          s, _ = re.subn(r'\n\s*private fun listen\(\) \{.*?\n\s*\}\n', '\n', s, count=1, flags=re.S)
           main.write_text(s)
 
           service = root / "WakeWordService.kt"
           t = service.read_text()
           if "private var cpuWakeLock: PowerManager.WakeLock? = null" not in t:
-              t = t.replace('private var recorder: AudioRecord? = null',
-                            'private var recorder: AudioRecord? = null\\n              private var cpuWakeLock: PowerManager.WakeLock? = null')
-          marker = 'startForeground(NOTIFICATION_ID, n)\\n                  tts = TextToSpeech'
-          if marker not in t:
-              marker = 'startForeground(NOTIFICATION_ID, n)\\n                  tts = TextToSpeech'
-          if marker in t and 'cpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock' not in t:
-              t = t.replace(marker, 'startForeground(NOTIFICATION_ID, n)\\n                  cpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JODA:ContinuousWake").apply { setReferenceCounted(false); acquire() }\\n                  tts = TextToSpeech', 1)
-          old = '''val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+              marker = "private var recorder: AudioRecord? = null"
+              if marker not in t: raise SystemExit("Brak pola recorder w usłudze JODA")
+              t = t.replace(marker, marker + "\n              private var cpuWakeLock: PowerManager.WakeLock? = null", 1)
+          if 'cpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock' not in t:
+              marker = "tts = TextToSpeech(applicationContext)"
+              if marker not in t: raise SystemExit("Brak inicjalizacji TTS w onCreate usługi")
+              lock = 'cpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JODA:ContinuousWake").apply { setReferenceCounted(false); acquire() }\n                  '
+              t = t.replace(marker, lock + marker, 1)
+
+          old = """val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                       if (min <= 0) throw IllegalStateException("Nieprawidłowy rozmiar bufora AudioRecord: $min")
                       // VOICE_RECOGNITION jest przeznaczone dla ASR i zwykle omija część
                       // przetwarzania toru zwykłego mikrofonu/rozmowy.
@@ -3367,12 +3366,14 @@ jobs:
                       if (localRecorder.state != AudioRecord.STATE_INITIALIZED)
                           throw IllegalStateException("Android nie zainicjalizował mikrofonu")
                       recorder = localRecorder
-                      localRecorder.startRecording()'''
-          new = '''val localRecorder = createRecorder()
-                      recorder = localRecorder'''
+                      localRecorder.startRecording()"""
+          new = """val localRecorder = createRecorder()
+                      recorder = localRecorder"""
           if old not in t: raise SystemExit("Nie znaleziono bloku inicjalizacji mikrofonu w WakeWordService")
           t = t.replace(old, new, 1)
-          insert = '''private fun createRecorder(): AudioRecord {
+
+          if "private fun createRecorder(): AudioRecord" not in t:
+              insert = """private fun createRecorder(): AudioRecord {
                   val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                   if (min <= 0) throw IllegalStateException("Nieprawidłowy rozmiar bufora AudioRecord: $min")
                   var last: Exception? = null
@@ -3397,49 +3398,26 @@ jobs:
                   throw IllegalStateException("Android nie udostępnił działającego wejścia mikrofonu", last)
               }
 
-              '''
-          if "private fun createRecorder(): AudioRecord" not in t:
-              t=t.replace("private fun audioLoop() {", insert+"private fun audioLoop() {", 1)
-          old_final = '''recorder = null
-                      try { wake?.close() } catch (_: Exception) {}
-                      try { command?.close() } catch (_: Exception) {}
-                      audioThread = null'''
-          new_final = '''recorder = null
-                      try { wake?.close() } catch (_: Exception) {}
-                      try { command?.close() } catch (_: Exception) {}
-                      audioThread = null
+              """
+              marker = "private fun audioLoop() {"
+              if marker not in t: raise SystemExit("Brak audioLoop w usłudze JODA")
+              t = t.replace(marker, insert + marker, 1)
+
+          if "handler.postDelayed({ if (running.get() && model != null) startAudioLoop() }, 1200)" not in t:
+              marker = "audioThread = null"
+              if marker not in t: raise SystemExit("Brak końca wątku audio")
+              t = t.replace(marker, marker + """
                       if (running.get() && model != null) {
                           handler.postDelayed({ if (running.get() && model != null) startAudioLoop() }, 1200)
-                      }'''
-          if old_final not in t: raise SystemExit("Nie znaleziono sekcji kończenia pętli audio")
-          t=t.replace(old_final,new_final,1)
-          old_destroy = '''override fun onDestroy() {
-                  running.set(false)
-                  try { recorder?.stop() } catch (_: Exception) {}
-                  try { recorder?.release() } catch (_: Exception) {}
-                  recorder = null
-                  try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
-                  executor.shutdownNow()
-                  super.onDestroy()
-              }'''
-          new_destroy = '''override fun onDestroy() {
-                  running.set(false)
-                  try { recorder?.stop() } catch (_: Exception) {}
-                  try { recorder?.release() } catch (_: Exception) {}
-                  recorder = null
-                  try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
-                  executor.shutdownNow()
-                  try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) {}
-                  cpuWakeLock = null
-                  super.onDestroy()
-              }'''
-          if old_destroy in t:
-              t=t.replace(old_destroy,new_destroy,1)
-          else:
-              # Insert WakeLock release before super.onDestroy in the actual generated method.
-              t=t.replace('executor.shutdownNow()\\n                  super.onDestroy()', 'executor.shutdownNow()\\n                  try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) {}\\n                  cpuWakeLock = null\\n                  super.onDestroy()',1)
+                      }""", 1)
+
+          if "cpuWakeLock?.isHeld == true" not in t:
+              d = t.index("override fun onDestroy()")
+              k = t.index("super.onDestroy()", d)
+              t = t[:k] + 'try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) {}\n                  cpuWakeLock = null\n                  ' + t[k:]
+
           service.write_text(t)
-          print("JODA: usunięto ręczny przycisk i zdublowane nasłuchiwanie; dodano WakeLock, trzy źródła mikrofonu i automatyczne wznowienie pętli.")
+          print("JODA: bez ręcznego mikrofonu; ciągły nasłuch, WakeLock, trzy źródła AudioRecord i automatyczny restart pętli.")
           PY
 
       - name: Build debug APK
