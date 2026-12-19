@@ -2179,6 +2179,10 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/DarekCore.kt"
           s = p.read_text()
+          class_marker = "class DarekCore(context: Context) {"
+          if class_marker not in s: raise SystemExit("Nie znaleziono klasy DarekCore")
+          if "private val nativeAppContext = context.applicationContext" not in s:
+              s = s.replace(class_marker, class_marker + chr(10) + "              private val nativeAppContext = context.applicationContext", 1)
           marker = "fun handleLocalCommand("
           start = s.find(marker)
           if start < 0: raise SystemExit("Nie znaleziono routera DarekCore")
@@ -2186,10 +2190,10 @@ jobs:
           if brace < 0: raise SystemExit("Nie znaleziono początku funkcji")
           insert = s.find(chr(10), brace) + 1
           if insert == 0: raise SystemExit("Nie znaleziono końca linii funkcji")
-          if "JodaNativeEngine(context).respond(message)" not in s:
-              s = s[:insert] + "        JodaNativeEngine(context).respond(message)?.let { return it }" + chr(10) + s[insert:]
+          if "JodaNativeEngine(nativeAppContext).respond(message)" not in s:
+              s = s[:insert] + "        JodaNativeEngine(nativeAppContext).respond(message)?.let { return it }" + chr(10) + s[insert:]
           p.write_text(s)
-          print("Independent native reasoning engine connected.")
+          print("Independent native reasoning engine connected with application context.")
           PY
 
       - name: Apply premium JODA interface
