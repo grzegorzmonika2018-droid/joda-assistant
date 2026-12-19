@@ -2942,6 +2942,114 @@ jobs:
           print("Added Android system photo/document pickers and one-shot location permission.")
           PY
 
+      - name: Improve JODA wake detection, microphone diagnostics and Polish language
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          wake = root / "WakeWordService.kt"
+          t = wake.read_text()
+          old = 'recognizer = Recognizer(activeModel, 16000.0f, WAKE_WORD_GRAMMAR)'
+          if old not in t:
+              raise SystemExit("Nie znaleziono inicjalizacji recognizera wybudzania")
+          t = t.replace(old, 'recognizer = Recognizer(activeModel, 16000.0f)', 1)
+          old1 = '''                          val minBuffer = AudioRecord.getMinBufferSize(
+                              16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                          val bufferSize = maxOf(minBuffer, 8192)
+                          val recorder = AudioRecord(
+                              MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                              16000,
+                              AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT,
+                              bufferSize
+                          )
+                          if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                              recorder.release()
+                              throw IllegalStateException("AudioRecord nie został zainicjalizowany")
+                          }
+                          audioRecord = recorder
+                          recorder.startRecording()
+                          updateNotification("Czekam na hasło „Darek” — tryb lokalny")'''
+          new1 = '''                          val recorder = createRecorder()
+                          audioRecord = recorder
+                          updateNotification("JODA: mikrofon uruchomiony, nasłuchuję hasła")'''
+          if old1 not in t:
+              raise SystemExit("Nie znaleziono bloku mikrofonu nasłuchu")
+          t = t.replace(old1, new1, 1)
+          old2 = '''                          val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                          recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                              AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, 8192))
+                          if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Nie można uruchomić mikrofonu")
+                          audioRecord = recorder
+                          recorder.startRecording()'''
+          new2 = '''                          recorder = createRecorder()
+                          audioRecord = recorder'''
+          if old2 not in t:
+              raise SystemExit("Nie znaleziono bloku mikrofonu polecenia")
+          t = t.replace(old2, new2, 1)
+          anchor = '              private fun containsWake(text: String): Boolean {'
+          helper = '''              private fun createRecorder(): AudioRecord {
+                  val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                  val size = maxOf(minBuffer, 16384)
+                  var lastError: Exception? = null
+                  for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT)) {
+                      var candidate: AudioRecord? = null
+                      try {
+                          candidate = AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, size)
+                          if (candidate.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("AudioRecord nie został zainicjalizowany dla źródła $source")
+                          candidate.startRecording()
+                          if (candidate.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("Mikrofon nie rozpoczął nagrywania dla źródła $source")
+                          Log.i("DarekWake", "Mikrofon uruchomiony, AudioSource=$source")
+                          return candidate
+                      } catch (e: Exception) {
+                          lastError = e
+                          try { candidate?.stop() } catch (_: Exception) {}
+                          try { candidate?.release() } catch (_: Exception) {}
+                          Log.w("DarekWake", "Nie działa źródło mikrofonu $source; próbuję następne", e)
+                      }
+                  }
+                  throw IllegalStateException("Nie udało się uruchomić żadnego źródła mikrofonu", lastError)
+              }
+
+'''
+          if anchor not in t:
+              raise SystemExit("Nie znaleziono miejsca na funkcję awaryjnego mikrofonu")
+          t = t.replace(anchor, helper + anchor, 1)
+          t = t.replace('updateNotification("Czekam na hasło Darek — tryb lokalny")', 'updateNotification("JODA aktywna — czekam na hasło Joda")')
+          t = t.replace('updateNotification("Darek usłyszał hasło — słucham polecenia")', 'updateNotification("JODA usłyszała hasło — słucham polecenia")')
+          t = t.replace('updateNotification("Darek słucha polecenia — rozpoznawanie offline")', 'updateNotification("JODA słucha polecenia — rozpoznawanie offline")')
+          t = t.replace('Powiedz jeszcze raz Darek.', 'Powiedz jeszcze raz Joda.')
+          wake.write_text(t)
+
+          ui = root / "MainActivity.kt"
+          u = ui.read_text()
+          u = u.replace('text = "Włącz nasłuchiwanie „Darek”"', 'text = "Włącz nasłuchiwanie „Joda”"')
+          u = u.replace('text = "D A R E K\\nTwój prywatny asystent AI"', 'text = "J O D A\\nTwój prywatny asystent offline"')
+          u = u.replace('hint = "Napisz do Darka…"', 'hint = "Napisz do JODY…"')
+          ui.write_text(u)
+
+          engine = root / "JodaNativeEngine.kt"
+          e = engine.read_text()
+          old = '''                      Domain.MEMORY to listOf("zapamietaj:", "zapamietaj ", "co pamietasz", "pokaz pamiec", "usun z pamieci"),
+                      Domain.MATH to listOf("oblicz ", "policz ", "ile wynosi ", "przelicz "),
+                      Domain.PLAN to listOf("zaplanuj ", "rozpisz plan", "przygotuj plan", "harmonogram"),
+                      Domain.DIAGNOSIS to listOf("blad ", "usterka", "nie dziala", "problem z", "diagnostyka", "kod e"),
+                      Domain.STATUS to listOf("status jody", "status silnika", "status native"),
+                      Domain.HELP to listOf("co potrafisz", "pomoc jody", "funkcje silnika")'''
+          new = '''                      Domain.MEMORY to listOf("zapamietaj:", "zapamietaj ", "zapisz w pamieci ", "co pamietasz", "czy pamietasz", "pokaz pamiec", "usun z pamieci", "przypomnij "),
+                      Domain.MATH to listOf("oblicz ", "policz ", "wylicz ", "ile wynosi ", "ile to ", "jaki bedzie wynik", "przelicz "),
+                      Domain.PLAN to listOf("zaplanuj ", "pomoz mi zaplanowac ", "uloz plan", "rozpisz plan", "przygotuj plan", "jak zorganizowac ", "co po kolei", "harmonogram"),
+                      Domain.DIAGNOSIS to listOf("blad ", "wyswietla blad", "usterka", "nie dziala", "nie grzeje", "nie odpala", "przestalo dzialac", "problem z", "mam problem", "miga kontrolka", "diagnostyka", "kod e"),
+                      Domain.STATUS to listOf("status jody", "status silnika", "status native"),
+                      Domain.HELP to listOf("co potrafisz", "co umiesz", "jak mozesz pomoc", "w czym mozesz pomoc", "jakie masz mozliwosci", "pomoc jody", "funkcje silnika")'''
+          if old not in e:
+              raise SystemExit("Nie znaleziono listy polskich intencji")
+          e = e.replace(old, new, 1)
+          engine.write_text(e)
+          print("JODA: rozpoznawanie bez sztywnej gramatyki, trzy awaryjne źródła mikrofonu, rozszerzone polskie warianty poleceń.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
