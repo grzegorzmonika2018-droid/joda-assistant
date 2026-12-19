@@ -3455,12 +3455,12 @@ jobs:
               t = t.replace("import android.speech.tts.TextToSpeech",
                             "import android.speech.tts.TextToSpeech\n          import android.speech.tts.UtteranceProgressListener", 1)
           if "@Volatile private var promptPlaying = false" not in t:
-              anchor = "          @Volatile private var commandRequested = false"
+              anchor = "          @Volatile private var commandRequested = false".strip()
               if anchor not in t: raise SystemExit("Brak pola commandRequested")
               t = t.replace(anchor, anchor + "\n          @Volatile private var promptPlaying = false\n          @Volatile private var wakePromptPending = false", 1)
 
           # Attach completion handling to TTS: only start command capture AFTER the greeting ends.
-          anchor = "                          ttsReady = result >= TextToSpeech.LANG_AVAILABLE"
+          anchor = "                          ttsReady = result >= TextToSpeech.LANG_AVAILABLE".strip()
           listener = """                          ttsReady = result >= TextToSpeech.LANG_AVAILABLE
                           tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                               override fun onStart(utteranceId: String?) {}
@@ -3493,11 +3493,11 @@ jobs:
               t = t.replace(anchor, listener, 1)
 
           # Prevent the wake recognizer from hearing and reacting to JODA's own greeting.
-          old = "                          if (!commandMode) {"
+          old = "                          if (!commandMode) {".strip()
           if old not in t: raise SystemExit("Brak gałęzi nasłuchu hasła")
           t = t.replace(old, "                          if (!commandMode && !promptPlaying) {", 1)
 
-          wake_notice = '                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")'
+          wake_notice = '                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")'.strip()
           if t.count(wake_notice) != 2:
               raise SystemExit("Oczekiwano dwóch miejsc wykrycia hasła, znaleziono " + str(t.count(wake_notice)))
           t = t.replace(wake_notice, """                                      promptPlaying = true
@@ -3505,13 +3505,13 @@ jobs:
                                       updateNotification("JODA potwierdza głosowo — za chwilę słucham")""")
 
           # Keep the microphone open long enough for a natural Polish sentence and pause.
-          old_timeout = "                              if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {"
+          old_timeout = "                              if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {".strip()
           if old_timeout not in t: raise SystemExit("Brak limitu czasu polecenia")
           t = t.replace(old_timeout,
                         "                              if (now - commandStarted > 45000 || hasSpeech && now - lastVoice > 3000) {", 1)
 
           if "private fun speakWakePrompt()" not in t:
-              anchor = "              private fun answer(message: String) {"
+              anchor = "              private fun answer(message: String) {".strip()
               method = """              private fun speakWakePrompt() {
                   if (ttsReady && tts != null) {
                       val result = tts?.speak("Cześć Grzegorz, słucham.", TextToSpeech.QUEUE_FLUSH, null, "joda_wake_prompt")
