@@ -2616,6 +2616,85 @@ jobs:
           print("Applied JODA QUANTUM complete interface redesign.")
           PY
 
+      - name: Remove Qwen and activate JODA-only runtime
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"])
+          src = root / "app/src/main/java/pl/joda/assistant"
+          # The native engine must answer supported tasks itself and clearly disclose its current limits.
+          native = src / "JodaNativeEngine.kt"
+          ns = native.read_text()
+          if "fun unknown(input: String): String" not in ns:
+              anchor = "              private fun help(): String ="
+              if anchor not in ns: raise SystemExit("Nie znaleziono miejsca na odpowiedź natywnego silnika")
+              method = '''              fun unknown(input: String): String {
+                  val q = norm(input)
+                  return when {
+                      q in listOf("czesc", "hej", "witaj", "dzien dobry", "dobry wieczor") ->
+                          "Cześć! Jestem JODA. Działam lokalnie. Powiedz, co chcesz zrobić."
+                      q.contains("dziekuje") || q.contains("dzieki") -> "Nie ma sprawy. Jestem gotowa do dalszej pracy."
+                      else -> "To pytanie wykracza poza moje obecne natywne moduły. Nie korzystam już z Qwen3 ani z chmury. Mój własny model językowy JODA nie jest jeszcze wytrenowany. Na razie samodzielnie obsługuję obliczenia, pamięć, planowanie i wstępną diagnostykę. Nie będę udawać, że znam odpowiedź."
+                  }
+              }
+
+          '''
+              ns = ns.replace(anchor, method + anchor, 1)
+              native.write_text(ns)
+          # Replace every runtime call to Qwen with the independent JODA engine.
+          for p in src.glob("*.kt"):
+              t = p.read_text()
+              t = t.replace("DarekLocalAI.answer(this, message)", "JodaNativeEngine(this).respond(message) ?: JodaNativeEngine(this).unknown(message)")
+              t = t.replace("DarekLocalAI.answer(context, message)", "JodaNativeEngine(context).respond(message) ?: JodaNativeEngine(context).unknown(message)")
+              t = t.replace("DarekLocalAI.isModelDownloaded(this@MainActivity)", "true")
+              t = t.replace("Pobierz AI offline", "JODA NATIVE • OFFLINE")
+              t = t.replace("Pobierz własne AI offline (ok. 932 MB)", "JODA NATIVE • OFFLINE")
+              t = t.replace("downloadLocalModel() }", "showNativeStatus() }")
+              # Remove the old model downloader so no Qwen download path remains in the APK.
+              if p.name == "MainActivity.kt" and "private fun downloadLocalModel()" in t:
+                  start = t.find("private fun downloadLocalModel()")
+                  brace = t.find("{", start)
+                  depth = 0
+                  end = None
+                  for i in range(brace, len(t)):
+                      if t[i] == "{": depth += 1
+                      elif t[i] == "}":
+                          depth -= 1
+                          if depth == 0:
+                              end = i + 1
+                              break
+                  if end is None: raise SystemExit("Nie udało się usunąć starego pobierania modelu")
+                  t = t[:start] + t[end:]
+                  if "private fun showNativeStatus()" not in t:
+                      anchor = "private fun askAi(message: String)"
+                      pos = t.find(anchor)
+                      if pos < 0: raise SystemExit("Nie znaleziono askAi do dodania statusu JODY")
+                      status = '''private fun showNativeStatus() {
+                  val report = JodaNativeEngine(this).respond("status jody") ?: "JODA NATIVE"
+                  addLine("JODA", report)
+                  speak(report)
+              }
+
+              '''
+                      t = t[:pos] + status + t[pos:]
+              p.write_text(t)
+          # The legacy file is intentionally emptied: no Qwen model, downloader or inference engine.
+          (src / "DarekLocalAI.kt").write_text("package pl.joda.assistant\\n")
+          gradle = root / "app/build.gradle.kts"
+          gs = gradle.read_text()
+          gs = re.sub(r'^\\s*implementation\\("com\\.google\\.ai\\.edge\\.litertlm:litertlm-android:[^"]+"\\)\\s*\\n?', '', gs, flags=re.M)
+          gradle.write_text(gs)
+          # Fail closed if Qwen or LiteRT remains in compiled Kotlin sources or app dependencies.
+          leftovers = []
+          for p in list(src.glob("*.kt")) + [gradle]:
+              text = p.read_text()
+              if "Qwen3" in text or "litertlm" in text or "DarekLocalAI.answer" in text:
+                  leftovers.append(str(p))
+          if leftovers: raise SystemExit("Pozostałości Qwen/LiteRT: " + ", ".join(leftovers))
+          print("JODA-only runtime enabled; Qwen3 and LiteRT removed from the APK.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
