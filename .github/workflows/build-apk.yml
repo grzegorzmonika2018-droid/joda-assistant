@@ -1151,38 +1151,9 @@ jobs:
           }
           GRADLE
 
-      - name: Fix microphone ownership during wake-word handoff
+      - name: Skip obsolete microphone ownership patch
         run: |
-          python3 - <<'PY'
-          import os, re
-          from pathlib import Path
-          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
-          s = p.read_text()
-          patches = [
-              (
-                  r"(?m)^([ \t]*)var recognizer: Recognizer\? = null\n\1try \{",
-                  r"\1var recognizer: Recognizer? = null\n\1var ownedRecorder: AudioRecord? = null\n\1try {"
-              ),
-              (
-                  r"(?m)^([ \t]*)\)\n\1if \(recorder\.state != AudioRecord\.STATE_INITIALIZED\) \{",
-                  r"\1)\n\1ownedRecorder = recorder\n\1if (recorder.state != AudioRecord.STATE_INITIALIZED) {"
-              ),
-              (
-                  r"(?m)^([ \t]*)try \{ recognizer\?\.close\(\) \} catch \(_: Exception\) \{\}\n\1try \{ audioRecord\?\.stop\(\) \} catch \(_: Exception\) \{\}\n\1try \{ audioRecord\?\.release\(\) \} catch \(_: Exception\) \{\}\n\1audioRecord = null\n\1worker = null",
-                  r"\1try { recognizer?.close() } catch (_: Exception) {}\n\1try { ownedRecorder?.stop() } catch (_: Exception) {}\n\1try { ownedRecorder?.release() } catch (_: Exception) {}\n\1if (audioRecord === ownedRecorder) audioRecord = null\n\1worker = null"
-              ),
-              (
-                  r"(?m)^([ \t]*)try \{ recorder\?\.release\(\) \} catch \(_: Exception\) \{\}\n\1audioRecord = null\n\1try \{ commandRecognizer\?\.close\(\) \} catch \(_: Exception\) \{\}",
-                  r"\1try { recorder?.release() } catch (_: Exception) {}\n\1if (audioRecord === recorder) audioRecord = null\n\1try { commandRecognizer?.close() } catch (_: Exception) {}"
-              )
-          ]
-          for pattern, replacement in patches:
-              s, count = re.subn(pattern, replacement, s, count=1)
-              if count != 1:
-                  raise SystemExit("Nie udało się bezpiecznie zastosować poprawki mikrofonu: " + pattern)
-          p.write_text(s)
-          print("Naprawiono przekazanie mikrofonu między wykryciem hasła a rozpoznaniem polecenia.")
-          PY
+          echo "Microphone lifecycle is handled by the serialized wake-to-command handoff and recorder fallback."
 
       - name: Stabilize microphone handoff and capture spoken commands
         run: |
