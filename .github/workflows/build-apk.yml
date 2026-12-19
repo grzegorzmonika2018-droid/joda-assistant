@@ -1830,10 +1830,12 @@ jobs:
               fun enrich(message: String): String {
                   val frame = think(message)
                   val learned = prefs.getString("learned", "").orEmpty()
+                  val facts = relevantFacts(message)
                   return message + "\n\n[JODA BRAIN / RAMA ZADANIA]" +
                       "\nTyp: " + frame.intent.name + "\nCel: " + frame.goal +
                       (if (frame.constraints.isEmpty()) "" else "\nWymagania: " + frame.constraints.joinToString(" ")) +
                       (if (learned.isBlank()) "" else "\nZasady użytkownika: " + learned) +
+                      (if (facts.isBlank()) "" else "\nTrafne fakty z pamięci: " + facts) +
                       (if (frame.recent.isBlank()) "" else "\nOstatni kontekst:\n" + frame.recent) +
                       "\nZachowaj ciągłość. Jeśli brakuje krytycznych danych, zadaj jedno konkretne pytanie. Nie twierdź, że wykonałeś niewykonane działania."
               }
@@ -1857,6 +1859,63 @@ jobs:
                   return "Zapisałem tę zasadę lokalnie w JODA BRAIN."
               }
 
+              // Explicit facts are persisted separately from the short conversation journal.
+              fun remember(fact: String): String {
+                  val clean = fact.trim().replace(Regex("\\s+"), " ").take(500)
+                  if (clean.length < 3) return "Powiedz, jaką konkretnie informację mam zapamiętać."
+                  val facts = memory()
+                  if ((0 until facts.length()).any { i ->
+                      facts.optJSONObject(i)?.optString("text")?.equals(clean, true) == true
+                  }) return "Mam już zapisaną taką informację."
+                  facts.put(JSONObject().put("at", System.currentTimeMillis()).put("text", clean))
+                  while (facts.length() > 100) facts.remove(0)
+                  prefs.edit().putString("facts", facts.toString()).apply()
+                  return "Zapisałem lokalnie w pamięci JODY: $clean"
+              }
+
+              fun recall(query: String = ""): String {
+                  val facts = memory()
+                  if (facts.length() == 0) return "Moja pamięć faktów jest jeszcze pusta. Powiedz: zapamiętaj: …"
+                  val q = norm(query).trim()
+                  val matches = (0 until facts.length()).mapNotNull { i -> facts.optJSONObject(i) }
+                      .filter { item -> q.isBlank() || norm(item.optString("text")).contains(q) ||
+                          q.split(" ").filter { it.length > 2 }.any { norm(item.optString("text")).contains(it) } }
+                      .takeLast(20).reversed()
+                  if (matches.isEmpty()) return "Nie znalazłem w pamięci informacji pasującej do: $query"
+                  return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
+              }
+
+              fun forget(query: String): String {
+                  val q = norm(query)
+                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."
+                  val old = memory()
+                  val kept = JSONArray()
+                  var removed = 0
+                  for (i in 0 until old.length()) {
+                      val item = old.optJSONObject(i) ?: continue
+                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)
+                  }
+                  prefs.edit().putString("facts", kept.toString()).apply()
+                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."
+                      else "Nie znalazłem informacji do usunięcia."
+              }
+
+              fun clearFacts(): String {
+                  prefs.edit().remove("facts").apply()
+                  return "Wyczyściłem pamięć faktów JODY. Dziennik rozmów i nauczone zasady pozostały bez zmian."
+              }
+
+              private fun relevantFacts(query: String): String {
+                  val words = norm(query).split(" ").filter { it.length > 2 }.toSet()
+                  if (words.isEmpty()) return ""
+                  val facts = memory()
+                  return (0 until facts.length()).mapNotNull { facts.optJSONObject(it) }
+                      .map { it.optString("text") }
+                      .map { fact -> fact to words.count { norm(fact).contains(it) } }
+                      .filter { it.second > 0 }.sortedByDescending { it.second }.take(6)
+                      .joinToString("\n") { "• " + it.first }
+              }
+
               fun status(): String {
                   val h = journal()
                   val rules = prefs.getString("learned", "").orEmpty().lines().count { it.isNotBlank() }
@@ -1866,6 +1925,7 @@ jobs:
               }
 
               private fun journal(): JSONArray = try { JSONArray(prefs.getString("journal", "[]")) } catch (_: Exception) { JSONArray() }
+              private fun memory(): JSONArray = try { JSONArray(prefs.getString("facts", "[]")) } catch (_: Exception) { JSONArray() }
               private fun norm(s: String): String = s.lowercase(Locale("pl", "PL"))
                   .replace('ą','a').replace('ć','c').replace('ę','e').replace('ł','l')
                   .replace('ń','n').replace('ó','o').replace('ś','s').replace('ź','z').replace('ż','z')
@@ -1883,10 +1943,22 @@ jobs:
           if anchor not in s: raise SystemExit("Nie znaleziono routera poleceń")
           insert = anchor + """
                           val clean = message.trim()
+                          val brain = JodaBrain(appContext)
                           if (clean.startsWith("naucz się:", true) || clean.startsWith("naucz sie:", true))
-                              return JodaBrain(appContext).teach(clean.substringAfter(":"))
+                              return brain.teach(clean.substringAfter(":"))
+                          if (clean.startsWith("zapamiętaj:", true) || clean.startsWith("zapamietaj:", true))
+                              return brain.remember(clean.substringAfter(":"))
+                          if (clean.startsWith("usuń z pamięci:", true) || clean.startsWith("usun z pamieci:", true))
+                              return brain.forget(clean.substringAfter(":"))
+                          if (clean.equals("wyczyść pamięć JODY", true) || clean.equals("wyczysc pamiec jody", true))
+                              return brain.clearFacts()
+                          if (clean.equals("co pamiętasz", true) || clean.equals("co pamiętasz?", true) ||
+                              clean.equals("pokaż pamięć", true) || clean.equals("pokaz pamiec", true))
+                              return brain.recall()
+                          if (clean.startsWith("przypomnij:", true))
+                              return brain.recall(clean.substringAfter(":"))
                           if (clean.equals("status mózgu", true) || clean.equals("status mozgu", true))
-                              return JodaBrain(appContext).status()
+                              return brain.status()
           """
           p.write_text(s.replace(anchor, insert, 1))
 
