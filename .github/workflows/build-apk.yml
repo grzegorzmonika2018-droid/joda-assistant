@@ -4015,6 +4015,144 @@ jobs:
           echo "Installed offline GLB avatar, Three.js runtime and native WebView 3D renderer."
           echo "Avatar licence: MIT; runtime: Three.js 0.170.0."
 
+      - name: Add safe JODA diagnostics and report sharing
+        run: |
+          set -euo pipefail
+          JAVA_DIR="$PROJECT_DIR/app/src/main/java/pl/joda/assistant"
+          mkdir -p "$JAVA_DIR"
+          cat > "$JAVA_DIR/JodaDiagnosticsActivity.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.app.Activity
+          import android.os.Build
+          import android.os.Bundle
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.webkit.WebView
+          import android.widget.Button
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          class JodaDiagnosticsActivity : Activity() {
+              private lateinit var report: String
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  report = buildReport()
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(32, 32, 32, 32)
+                      setBackgroundColor(android.graphics.Color.rgb(3, 11, 23))
+                  }
+                  val title = TextView(this).apply {
+                      text = "JODA • DIAGNOSTYKA"
+                      textSize = 22f
+                      setTextColor(android.graphics.Color.rgb(140, 236, 255))
+                  }
+                  val details = TextView(this).apply {
+                      text = report
+                      textSize = 14f
+                      setTextColor(android.graphics.Color.WHITE)
+                      setPadding(0, 24, 0, 24)
+                  }
+                  val share = Button(this).apply {
+                      text = "UDOSTĘPNIJ RAPORT DIAGNOSTYCZNY"
+                      setOnClickListener {
+                          val send = Intent(Intent.ACTION_SEND).apply {
+                              type = "text/plain"
+                              putExtra(Intent.EXTRA_SUBJECT, "JODA — raport diagnostyczny")
+                              putExtra(Intent.EXTRA_TEXT, report)
+                          }
+                          startActivity(Intent.createChooser(send, "Udostępnij raport JODY"))
+                      }
+                  }
+                  val close = Button(this).apply {
+                      text = "WRÓĆ DO JODY"
+                      setOnClickListener { finish() }
+                  }
+                  root.addView(title)
+                  root.addView(ScrollView(this).apply { addView(details) },
+                      LinearLayout.LayoutParams(-1, 0, 1f))
+                  root.addView(share)
+                  root.addView(close)
+                  setContentView(root)
+              }
+
+              private fun buildReport(): String {
+                  val pm = packageManager
+                  val info = if (Build.VERSION.SDK_INT >= 33)
+                      pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(0))
+                  else @Suppress("DEPRECATION") pm.getPackageInfo(packageName, 0)
+                  val mic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                  val web = try { WebView.getCurrentWebViewPackage()?.versionName ?: "brak danych" }
+                            catch (_: Exception) { "niedostępny" }
+                  val avatar = assetSize("joda/ananya.glb")
+                  val three = assetSize("joda/three.module.js")
+                  val loader = assetSize("joda/GLTFLoader.js")
+                  val wakeModel = try { assets.list("model")?.size ?: 0 } catch (_: Exception) { 0 }
+                  val privateDirs = filesDir.listFiles()?.filter { it.isDirectory }
+                      ?.map { it.name.take(48) }?.sorted()?.joinToString(", ") ?: "brak"
+                  val now = SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.US).format(Date())
+                  return """
+          JODA — RAPORT DIAGNOSTYCZNY
+          Data: $now
+          Aplikacja: ${info.versionName} (${info.longVersionCode})
+          Pakiet: $packageName
+          Urządzenie: ${Build.MANUFACTURER} ${Build.MODEL}
+          Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})
+          Mikrofon — uprawnienie: ${if (mic) "PRZYZNANE" else "BRAK"}
+          WebView: $web
+          Avatar GLB: $avatar
+          Three.js: $three
+          GLTFLoader: $loader
+          Pliki modelu Vosk w assets/model: $wakeModel
+          Katalogi prywatne aplikacji (same nazwy): $privateDirs
+
+          Ograniczenia raportu:
+          - Raport nie zawiera nagrań, transkrypcji, rozmów, zdjęć, lokalizacji ani haseł.
+          - Nie wysyła nic automatycznie; udostępnienie następuje dopiero po naciśnięciu przycisku.
+          - Status faktycznego działania mikrofonu, rozpoznawania mowy, AI i renderowania 3D wymaga testu na telefonie.
+          """.trimIndent()
+              }
+
+              private fun assetSize(path: String): String = try {
+                  val size = assets.open(path).use { it.available() }
+                  if (size > 0) "OBECNY ($size bajtów)" else "PUSTY"
+              } catch (_: Exception) { "BRAK" }
+          }
+          KOTLIN
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"])
+          face = root / "app/src/main/java/pl/joda/assistant/JodaFaceView.kt"
+          s = face.read_text()
+          if "JodaDiagnosticsActivity" not in s:
+              s = s.replace("import android.content.Context", "import android.content.Context\nimport android.content.Intent", 1)
+              marker = "                  loadUrl(\"file:///android_asset/joda/index.html\")"
+              if marker not in s:
+                  raise SystemExit("Nie znaleziono miejsca podpięcia diagnostyki w JodaFaceView")
+              s = s.replace(marker, marker + """
+                  setOnLongClickListener {
+                      context.startActivity(Intent(context, JodaDiagnosticsActivity::class.java))
+                      true
+                  }""", 1)
+              face.write_text(s)
+          manifest = root / "app/src/main/AndroidManifest.xml"
+          m = manifest.read_text()
+          activity = '<activity android:name=".JodaDiagnosticsActivity" android:exported="false" android:theme="@android:style/Theme.Material.NoActionBar" />'
+          if "JodaDiagnosticsActivity" not in m:
+              m = re.sub(r'(<application\\b[^>]*>)', r'\\1\\n        ' + activity, m, count=1)
+              if "JodaDiagnosticsActivity" not in m:
+                  raise SystemExit("Nie udało się dodać aktywności diagnostycznej do manifestu")
+              manifest.write_text(m)
+          print("Dodano prywatny ekran diagnostyczny, uruchamiany długim przytrzymaniem twarzy.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
