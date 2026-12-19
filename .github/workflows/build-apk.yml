@@ -2695,6 +2695,91 @@ jobs:
           print("JODA-only runtime enabled; Qwen3 and LiteRT removed from the APK.")
           PY
 
+      - name: Add JODA phone and internet actions
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/DarekCore.kt"
+          s = p.read_text()
+          if "private val appContext = context.applicationContext" not in s:
+              s = s.replace('private val prefs = context.applicationContext.getSharedPreferences("darek_core", Context.MODE_PRIVATE)',
+                            'private val appContext = context.applicationContext\n              private val prefs = context.applicationContext.getSharedPreferences("darek_core", Context.MODE_PRIVATE)', 1)
+          old = '''                      Intent.CLEAR_MEMORY ->
+                          "Nie usuwam pamięci bez potwierdzenia. Otwórz ustawienia pamięci Darka, aby zdecydować, co skasować."
+                      else -> null'''
+          new = '''                      Intent.CLEAR_MEMORY ->
+                          "Nie usuwam pamięci bez potwierdzenia. Otwórz ustawienia pamięci Darka, aby zdecydować, co skasować."
+                      Intent.WEB_SEARCH -> openWebSearch(message)
+                      Intent.OPEN_APP -> openPhoneFeature(message)
+                      else -> null'''
+          if old in s:
+              s = s.replace(old, new, 1)
+          elif "Intent.WEB_SEARCH -> openWebSearch(message)" not in s:
+              raise SystemExit("Nie znaleziono miejsca do podłączenia poleceń telefonu")
+          anchor = "              fun memoryForContext(limit: Int = 12): List<MemoryItem> ="
+          methods = '''              /** Opens a user-requested web search in the browser; it never scrapes or submits data. */
+              private fun openWebSearch(message: String): String {
+                  val query = message
+                      .replace(Regex("(?i)^wyszukaj\\s+"), "")
+                      .replace(Regex("(?i)^znajdz w internecie\\s+"), "")
+                      .replace(Regex("(?i)^znajdź w internecie\\s+"), "")
+                      .trim()
+                  if (query.isBlank()) return "Powiedz, czego mam poszukać w internecie."
+                  return try {
+                      val encoded = java.net.URLEncoder.encode(query, "UTF-8")
+                      val intent = android.content.Intent(android.content.Intent.ACTION_VIEW,
+                          android.net.Uri.parse("https://www.google.com/search?q=" + encoded))
+                          .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                      appContext.startActivity(intent)
+                      "Otwieram wyszukiwanie w internecie: $query"
+                  } catch (e: Exception) {
+                      "Nie udało się otworzyć przeglądarki. Sprawdź, czy telefon ma dostęp do internetu."
+                  }
+              }
+
+              /** Safe Android hand-off: opens apps/settings or a prefilled dialer/message composer.
+               * It does not read contacts, place calls, send SMS, or change system settings silently.
+               */
+              private fun openPhoneFeature(message: String): String {
+                  val name = message.substringAfter("otwórz aplikację", message.substringAfter("otworz aplikacje", ""))
+                      .trim().lowercase(Locale.ROOT)
+                  val intent = when {
+                      name.contains("aparat") || name.contains("kamera") ->
+                          android.content.Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)
+                      name.contains("telefon") || name.contains("dzwon") || name.contains("zadzwoń") ->
+                          android.content.Intent(android.content.Intent.ACTION_DIAL)
+                      name.contains("sms") || name.contains("wiadomo") ->
+                          android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("smsto:"))
+                      name.contains("map") || name.contains("nawig") ->
+                          android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("geo:0,0?q="))
+                      name.contains("wifi") || name.contains("wi-fi") ->
+                          android.content.Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+                      name.contains("bluetooth") ->
+                          android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)
+                      name.contains("ustawien") || name.contains("ustawień") ->
+                          android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+                      name.contains("internet") || name.contains("przeglad") || name.contains("przeglądarka") ->
+                          android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com"))
+                      else -> return "Mogę otworzyć aparat, telefon, wiadomości, mapy, przeglądarkę, Wi-Fi, Bluetooth lub ustawienia. Powiedz, którą funkcję uruchomić."
+                  }
+                  return try {
+                      intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                      appContext.startActivity(intent)
+                      "Otwieram: $name. Dalsze działanie zatwierdzasz już w Androidzie."
+                  } catch (e: Exception) {
+                      "Android nie pozwolił uruchomić tej funkcji: " + (e.message ?: "brak obsługi")
+                  }
+              }
+
+'''
+          if "private fun openWebSearch(message: String)" not in s:
+              if anchor not in s: raise SystemExit("Nie znaleziono miejsca na metody telefonu")
+              s = s.replace(anchor, methods + anchor, 1)
+          p.write_text(s)
+          print("JODA phone actions and browser search integrated.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
