@@ -1202,9 +1202,10 @@ jobs:
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
           old = "mainHandler.postDelayed({ startCommandListening() }, 700)"
-          if old not in s:
-              raise SystemExit("Nie znaleziono miejsca przekazania mikrofonu po haśle")
-          s = s.replace(old, "waitForWakeRecorderAndStartCommand()", 1)
+          if old in s:
+              s = s.replace(old, "waitForWakeRecorderAndStartCommand()", 1)
+          elif "mainHandler.post { speakPromptThenListen() }" not in s:
+              raise SystemExit("Nie znaleziono przejścia od hasła do potwierdzenia głosowego")
           anchor = "private fun startCommandListening()"
           if anchor not in s:
               raise SystemExit("Nie znaleziono funkcji rozpoznawania polecenia")
@@ -1222,6 +1223,8 @@ jobs:
 
               """
           s = s.replace(anchor, method + anchor, 1)
+          # Po zakończeniu powitania poczekaj, aż wątek nasłuchu hasła zwolni mikrofon.
+          s = s.replace("mainHandler.post { startCommandListening() }", "mainHandler.post { waitForWakeRecorderAndStartCommand() }")
           old_rms = "if (rms > 220.0) { heardSpeech = true; lastVoiceAt = now }"
           if old_rms not in s:
               raise SystemExit("Nie znaleziono progu wykrywania mowy")
