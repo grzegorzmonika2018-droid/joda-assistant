@@ -3339,14 +3339,14 @@ jobs:
           with zipfile.ZipFile(apk) as z:
               dex = b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
           checks = {
-              "własny silnik JODA": b"JodaNativeEngine" in dex,
+              "autorski silnik narzędziowy JODA": b"JodaNativeEngine" in dex,
               "rozpoznawanie mowy Vosk": b"org/vosk/Recognizer" in dex,
               "hasło JODA w modelu wybudzania": b"joda" in dex,
               "wariant wymowy YODA": b"yoda" in dex,
-              "brak Qwen3": b"Qwen3" not in dex,
-              "brak LiteRT-LM": b"litertlm" not in dex,
-              "brak starego silnika": b"DarekLocalAI" not in dex,
-              "brak pobierania starego modelu": b"downloadLocalModel" not in dex,
+              "model językowy Qwen3": b"Qwen3-1.7B" in dex,
+              "silnik wnioskowania LiteRT-LM": b"litertlm" in dex,
+              "lokalne pobieranie modelu": b"downloadLocalModel" in dex,
+              "brak endpointu Gemini": b"generativelanguage.googleapis.com" not in dex,
           }
           for label, ok in checks.items():
               print(("OK   " if ok else "FAIL ") + label)
