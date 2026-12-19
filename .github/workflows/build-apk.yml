@@ -2698,6 +2698,31 @@ jobs:
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
+      - name: Audit JODA offline APK
+        run: |
+          python3 - <<'PY'
+          import os, zipfile, sys
+          from pathlib import Path
+          apk = Path(os.environ["PROJECT_DIR"]) / "app/build/outputs/apk/debug/app-debug.apk"
+          if not apk.is_file():
+              raise SystemExit("Brak wynikowego APK")
+          with zipfile.ZipFile(apk) as z:
+              dex = b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+          checks = {
+              "własny silnik JODA": b"JodaNativeEngine" in dex,
+              "rozpoznawanie mowy Vosk": b"org/vosk/Recognizer" in dex,
+              "brak Qwen3": b"Qwen3" not in dex,
+              "brak LiteRT-LM": b"litertlm" not in dex,
+              "brak starego silnika": b"DarekLocalAI" not in dex,
+              "brak pobierania starego modelu": b"downloadLocalModel" not in dex,
+          }
+          for label, ok in checks.items():
+              print(("OK   " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              sys.exit("Audyt APK nie przeszedł — artefakt nie zostanie opublikowany.")
+          print(f"Audyt zakończony. Rozmiar APK: {apk.stat().st_size:,} bajtów")
+          PY
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
