@@ -2976,6 +2976,8 @@ jobs:
           end = s.find("override fun onRequestPermissionsResult", start)
           if start < 0 or end < 0: raise SystemExit("Nie znaleziono metody listen()")
           method = """private fun listen() {
+                  Toast.makeText(this, "JODA: przycisk mikrofonu działa", Toast.LENGTH_SHORT).show()
+                  addLine("JODA", "Uruchamiam mikrofon…")
                   if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                       requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), requestAudio)
                       return
