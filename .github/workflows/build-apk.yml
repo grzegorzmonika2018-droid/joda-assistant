@@ -220,7 +220,7 @@ jobs:
                               16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                           val bufferSize = maxOf(minBuffer, 8192)
                           val recorder = AudioRecord(
-                              MediaRecorder.AudioSource.MIC,
+                              MediaRecorder.AudioSource.VOICE_RECOGNITION,
                               16000,
                               AudioFormat.CHANNEL_IN_MONO,
                               AudioFormat.ENCODING_PCM_16BIT,
@@ -276,7 +276,7 @@ jobs:
                       .replace(Regex("[^a-z ]"), " ")
                       .trim()
                   val words = normalized.split(Regex("\\s+")).filter { it.isNotBlank() }
-                  return words.any { it == "darek" }
+                  return words.any { it == "joda" || it == "yoda" || it == "darek" }
               }
 
               private var speechRecognizer: android.speech.SpeechRecognizer? = null
@@ -303,7 +303,7 @@ jobs:
                           val activeModel = model ?: throw IllegalStateException("Brak lokalnego modelu polskiej mowy")
                           commandRecognizer = Recognizer(activeModel, 16000.0f)
                           val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                          recorder = AudioRecord(MediaRecorder.AudioSource.MIC, 16000,
+                          recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
                               AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, 8192))
                           if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Nie można uruchomić mikrofonu")
                           audioRecord = recorder
@@ -439,7 +439,7 @@ jobs:
               override fun onBind(intent: Intent?): IBinder? = null
 
               companion object {
-                  private const val WAKE_WORD_GRAMMAR = """["darek", "hej darek", "halo darek", "[unk]"]"""
+                  private const val WAKE_WORD_GRAMMAR = """["joda", "yoda", "hej joda", "halo joda", "darek", "hej darek", "[unk]"]"""
                   const val ACTION_START = "pl.joda.assistant.START_WAKE"
                   const val ACTION_LISTEN_ONCE = "pl.joda.assistant.LISTEN_ONCE"
                   const val ACTION_STOP = "pl.joda.assistant.STOP_WAKE"
@@ -1244,7 +1244,7 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
-          s = s.replace("MediaRecorder.AudioSource.MIC", "MediaRecorder.AudioSource.MIC")
+          s = s.replace("MediaRecorder.AudioSource.VOICE_RECOGNITION", "MediaRecorder.AudioSource.VOICE_RECOGNITION")
           lines = s.splitlines()
           wi = next((i for i,line in enumerate(lines) if "while (running && !Thread.currentThread().isInterrupted)" in line), None)
           if wi is None:
@@ -2958,6 +2958,8 @@ jobs:
           checks = {
               "własny silnik JODA": b"JodaNativeEngine" in dex,
               "rozpoznawanie mowy Vosk": b"org/vosk/Recognizer" in dex,
+              "hasło JODA w modelu wybudzania": b"joda" in dex,
+              "wariant wymowy YODA": b"yoda" in dex,
               "brak Qwen3": b"Qwen3" not in dex,
               "brak LiteRT-LM": b"litertlm" not in dex,
               "brak starego silnika": b"DarekLocalAI" not in dex,
