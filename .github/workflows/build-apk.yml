@@ -3862,9 +3862,13 @@ jobs:
           block = block.replace("// Diagnostyka: bez uruchamiania usług głosowych podczas pierwszego startu.", "if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()")
           s = s[:start] + block + s[end:]
           # Face-only launch must not crash legacy chat helpers when no transcript widget exists.
-          s = re.sub(r'private fun addLine\(who: String, text: String\) \{ transcript\.append\([^\n]*\) \}',
-
-              r'private fun addLine(who: String, text: String) { if (::transcript.isInitialized) transcript.append("\n" + who + ": " + text + "\n"); if (::jodaFace.isInitialized) jodaFace.setStatus(if (who == "TY") "SŁUCHAM" else "JODA • " + text.take(36)) }', s, count=1)
+          add_line = """private fun addLine(who: String, text: String) {
+                  if (::transcript.isInitialized) transcript.append("\\n" + who + ": " + text + "\\n")
+                  if (::jodaFace.isInitialized) jodaFace.setStatus(if (who == "TY") "SŁUCHAM" else "JODA • " + text.take(36))
+              }"""
+          s, n = re.subn(r'private fun addLine\(who: String, text: String\) \{[^\n]*transcript\.append\([^\n]*\)[^\n]*\}', lambda _m: add_line, s, count=1)
+          if n != 1:
+              raise SystemExit("Nie udało się bezpiecznie poprawić addLine")
           # Drive the 3D avatar mouth from the Activity TTS utterance lifecycle.
           tts_hook = '''
                       tts.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
