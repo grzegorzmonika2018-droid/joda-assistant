@@ -2635,7 +2635,7 @@ jobs:
                       q in listOf("czesc", "hej", "witaj", "dzien dobry", "dobry wieczor") ->
                           "Cześć! Jestem JODA. Działam lokalnie. Powiedz, co chcesz zrobić."
                       q.contains("dziekuje") || q.contains("dzieki") -> "Nie ma sprawy. Jestem gotowa do dalszej pracy."
-                      else -> "To pytanie wykracza poza moje obecne natywne moduły. Nie korzystam już z Qwen3 ani z chmury. Mój własny model językowy JODA nie jest jeszcze wytrenowany. Na razie samodzielnie obsługuję obliczenia, pamięć, planowanie i wstępną diagnostykę. Nie będę udawać, że znam odpowiedź."
+                      else -> "To pytanie wykracza poza moje obecne natywne moduły. Nie korzystam już z zewnętrznych modeli ani z chmury. Mój własny model językowy JODA nie jest jeszcze wytrenowany. Na razie samodzielnie obsługuję obliczenia, pamięć, planowanie i wstępną diagnostykę. Nie będę udawać, że znam odpowiedź."
                   }
               }
 
@@ -2680,16 +2680,16 @@ jobs:
                       t = t[:pos] + status + t[pos:]
               p.write_text(t)
           # The legacy file is intentionally emptied: no Qwen model, downloader or inference engine.
-          (src / "DarekLocalAI.kt").write_text("package pl.joda.assistant\\n")
+          (src / "DarekLocalAI.kt").write_text("package pl.joda.assistant" + chr(10))
           gradle = root / "app/build.gradle.kts"
           gs = gradle.read_text()
-          gs = re.sub(r'^\\s*implementation\\("com\\.google\\.ai\\.edge\\.litertlm:litertlm-android:[^"]+"\\)\\s*\\n?', '', gs, flags=re.M)
+          gs = chr(10).join(line for line in gs.splitlines() if "com.google.ai.edge.litertlm:litertlm-android" not in line) + chr(10)
           gradle.write_text(gs)
           # Fail closed if Qwen or LiteRT remains in compiled Kotlin sources or app dependencies.
           leftovers = []
           for p in list(src.glob("*.kt")) + [gradle]:
               text = p.read_text()
-              if "Qwen3" in text or "litertlm" in text or "DarekLocalAI.answer" in text:
+              if "Qwen3" in text or "litertlm" in text or "DarekLocalAI" in text or "downloadLocalModel" in text:
                   leftovers.append(str(p))
           if leftovers: raise SystemExit("Pozostałości Qwen/LiteRT: " + ", ".join(leftovers))
           print("JODA-only runtime enabled; Qwen3 and LiteRT removed from the APK.")
