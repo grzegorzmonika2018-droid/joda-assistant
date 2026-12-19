@@ -2211,3 +2211,5 @@ jobs:
 # Rebuild with the continuous offline Vosk microphone listener.
 
 # Futuristic animated JODA core enabled.
+
+# Rebuild after adding JODA persistent fact memory.
