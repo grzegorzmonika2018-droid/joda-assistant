@@ -3847,7 +3847,7 @@ jobs:
       - name: Isolate startup crash - launch face before voice services
         run: |
           python3 - <<'PY'
-          import os
+          import os, re
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
