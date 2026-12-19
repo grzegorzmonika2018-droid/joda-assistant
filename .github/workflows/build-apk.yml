@@ -3327,6 +3327,121 @@ jobs:
               raise SystemExit("Wykryto endpoint chmurowy — przerwano budowanie")
           PY
 
+      - name: Make JODA voice-first with resilient always-on microphone
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          main = root / "MainActivity.kt"
+          s = main.read_text()
+          # Remove the manual microphone control; voice interaction is wake-word driven.
+          s, n = re.subn(r'^\\s*val mic = Button\\(this\\)\\.apply \\{ text = "🎙 Powiedz polecenie \\(offline\\)"; setOnClickListener \\{ listen\\(\\) \\} \\}\\n', '', s, count=1, flags=re.M)
+          if n == 0:
+              s, n = re.subn(r'^\\s*val mic = Button\\(this\\).*\\n', '', s, count=1, flags=re.M)
+          s = s.replace('root.addView(input); root.addView(send); root.addView(mic);', 'root.addView(input); root.addView(send);')
+          s = s.replace('if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()', '')
+          s = s.replace('if (intent.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()', '')
+          s, _ = re.subn(r'\\n              private fun startVoiceAfterWake\\(\\) \\{.*?\\n              \\}\\n', '\\n', s, count=1, flags=re.S)
+          # The service itself transitions from wake-word detection to command capture.
+          # Do not start a second recognizer from the Activity.
+          s, _ = re.subn(r'\\n              private fun listen\\(\\) \\{.*?\\n              \\}\\n', '\\n', s, count=1, flags=re.S)
+          main.write_text(s)
+
+          service = root / "WakeWordService.kt"
+          t = service.read_text()
+          if "private var cpuWakeLock: PowerManager.WakeLock? = null" not in t:
+              t = t.replace('private var recorder: AudioRecord? = null',
+                            'private var recorder: AudioRecord? = null\\n              private var cpuWakeLock: PowerManager.WakeLock? = null')
+          marker = 'startForeground(NOTIFICATION_ID, n)\\n                  tts = TextToSpeech'
+          if marker not in t:
+              marker = 'startForeground(NOTIFICATION_ID, n)\\n                  tts = TextToSpeech'
+          if marker in t and 'cpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock' not in t:
+              t = t.replace(marker, 'startForeground(NOTIFICATION_ID, n)\\n                  cpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JODA:ContinuousWake").apply { setReferenceCounted(false); acquire() }\\n                  tts = TextToSpeech', 1)
+          old = '''val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                      if (min <= 0) throw IllegalStateException("Nieprawidłowy rozmiar bufora AudioRecord: $min")
+                      // VOICE_RECOGNITION jest przeznaczone dla ASR i zwykle omija część
+                      // przetwarzania toru zwykłego mikrofonu/rozmowy.
+                      val localRecorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                          AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 16384))
+                      if (localRecorder.state != AudioRecord.STATE_INITIALIZED)
+                          throw IllegalStateException("Android nie zainicjalizował mikrofonu")
+                      recorder = localRecorder
+                      localRecorder.startRecording()'''
+          new = '''val localRecorder = createRecorder()
+                      recorder = localRecorder'''
+          if old not in t: raise SystemExit("Nie znaleziono bloku inicjalizacji mikrofonu w WakeWordService")
+          t = t.replace(old, new, 1)
+          insert = '''private fun createRecorder(): AudioRecord {
+                  val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                  if (min <= 0) throw IllegalStateException("Nieprawidłowy rozmiar bufora AudioRecord: $min")
+                  var last: Exception? = null
+                  for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT)) {
+                      var candidate: AudioRecord? = null
+                      try {
+                          candidate = AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 16384))
+                          if (candidate.state != AudioRecord.STATE_INITIALIZED)
+                              throw IllegalStateException("AudioRecord nie został zainicjalizowany dla źródła $source")
+                          candidate.startRecording()
+                          if (candidate.recordingState != AudioRecord.RECORDSTATE_RECORDING)
+                              throw IllegalStateException("AudioRecord nie rozpoczął nagrywania dla źródła $source")
+                          Log.i(TAG, "Mikrofon uruchomiony, źródło AudioRecord=$source")
+                          return candidate
+                      } catch (e: Exception) {
+                          last = e
+                          try { candidate?.release() } catch (_: Exception) {}
+                          Log.w(TAG, "Nie udało się uruchomić źródła mikrofonu $source", e)
+                      }
+                  }
+                  throw IllegalStateException("Android nie udostępnił działającego wejścia mikrofonu", last)
+              }
+
+              '''
+          if "private fun createRecorder(): AudioRecord" not in t:
+              t=t.replace("private fun audioLoop() {", insert+"private fun audioLoop() {", 1)
+          old_final = '''recorder = null
+                      try { wake?.close() } catch (_: Exception) {}
+                      try { command?.close() } catch (_: Exception) {}
+                      audioThread = null'''
+          new_final = '''recorder = null
+                      try { wake?.close() } catch (_: Exception) {}
+                      try { command?.close() } catch (_: Exception) {}
+                      audioThread = null
+                      if (running.get() && model != null) {
+                          handler.postDelayed({ if (running.get() && model != null) startAudioLoop() }, 1200)
+                      }'''
+          if old_final not in t: raise SystemExit("Nie znaleziono sekcji kończenia pętli audio")
+          t=t.replace(old_final,new_final,1)
+          old_destroy = '''override fun onDestroy() {
+                  running.set(false)
+                  try { recorder?.stop() } catch (_: Exception) {}
+                  try { recorder?.release() } catch (_: Exception) {}
+                  recorder = null
+                  try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+                  executor.shutdownNow()
+                  super.onDestroy()
+              }'''
+          new_destroy = '''override fun onDestroy() {
+                  running.set(false)
+                  try { recorder?.stop() } catch (_: Exception) {}
+                  try { recorder?.release() } catch (_: Exception) {}
+                  recorder = null
+                  try { tts?.stop(); tts?.shutdown() } catch (_: Exception) {}
+                  executor.shutdownNow()
+                  try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) {}
+                  cpuWakeLock = null
+                  super.onDestroy()
+              }'''
+          if old_destroy in t:
+              t=t.replace(old_destroy,new_destroy,1)
+          else:
+              # Insert WakeLock release before super.onDestroy in the actual generated method.
+              t=t.replace('executor.shutdownNow()\\n                  super.onDestroy()', 'executor.shutdownNow()\\n                  try { if (cpuWakeLock?.isHeld == true) cpuWakeLock?.release() } catch (_: Exception) {}\\n                  cpuWakeLock = null\\n                  super.onDestroy()',1)
+          service.write_text(t)
+          print("JODA: usunięto ręczny przycisk i zdublowane nasłuchiwanie; dodano WakeLock, trzy źródła mikrofonu i automatyczne wznowienie pętli.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
