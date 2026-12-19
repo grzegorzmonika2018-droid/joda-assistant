@@ -3955,8 +3955,8 @@ jobs:
           new GLTFLoader().load('./ananya.glb',g=>{
             const model=g.scene;root.add(model);
             const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
-            model.position.sub(center);const scale=2.25/Math.max(size.y,0.01);model.scale.setScalar(scale);
-            model.position.y=-center.y*scale-0.18;
+            const scale=2.25/Math.max(size.y,0.01);model.scale.setScalar(scale);
+            model.position.set(-center.x*scale,-center.y*scale-0.18,-center.z*scale);
             camera.position.set(0,0.12,Math.max(2.4,size.z*scale*2.35));
             camera.lookAt(0,0.05,0);
             model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary)morphs.push(o)});
@@ -3972,7 +3972,7 @@ jobs:
               let blink=0;if(blinkStart){const q=Math.min(1,(now-blinkStart)/170);blink=Math.sin(q*Math.PI);if(q>=1)blinkStart=0}
               setMorph(['eyeBlinkLeft','eyeBlinkRight'],blink);
               setMorph(['jawOpen','mouthOpen'],speaking?(0.10+Math.abs(Math.sin(t*9))*.18):0);
-              setMorph(['mouthSmileLeft','mouthSmileRight'],speaking?.08:0);
+              setMorph(['mouthSmileLeft','mouthSmileRight'],speaking ? .08 : 0);
             }
             renderer.render(scene,camera);
           }requestAnimationFrame(frame);
@@ -4005,8 +4005,7 @@ jobs:
                   loadUrl("file:///android_asset/joda/index.html")
               }
               fun setStatus(value: String) {
-                  val safe = value.replace("\\\\", "\\\\\\\\").replace("'", "\\\\'")
-                  post { evaluateJavascript("window.jodaStatus && window.jodaStatus('$safe')", null) }
+                  post { evaluateJavascript("window.jodaStatus && window.jodaStatus(${org.json.JSONObject.quote(value)})", null) }
               }
               fun setSpeaking(value: Boolean) {
                   post { evaluateJavascript("window.jodaSpeaking && window.jodaSpeaking($value)", null) }
