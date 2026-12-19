@@ -174,7 +174,7 @@ jobs:
                   } else {
                       startForeground(NOTIFICATION_ID, notification("Uruchamiam mikrofon Darka"))
                   }
-                  cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Darek:OfflineWakeWord").apply {
+                  cpuLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JODA:OfflineWakeWord").apply {
                       setReferenceCounted(false)
                       acquire()
                   }
@@ -184,7 +184,7 @@ jobs:
                           if (running) startAudioLoop()
                       },
                       { error ->
-                          Log.e("DarekWake", "Nie udało się załadować polskiego modelu", error)
+                          Log.e("JodaWake", "Nie udało się załadować polskiego modelu", error)
                           updateNotification("Błąd modelu mowy: " + (error.message ?: "nieznany błąd") + ". Uruchom Darka ponownie.")
                       })
               }
@@ -219,20 +219,9 @@ jobs:
                           val minBuffer = AudioRecord.getMinBufferSize(
                               16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                           val bufferSize = maxOf(minBuffer, 8192)
-                          val recorder = AudioRecord(
-                              MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                              16000,
-                              AudioFormat.CHANNEL_IN_MONO,
-                              AudioFormat.ENCODING_PCM_16BIT,
-                              bufferSize
-                          )
-                          if (recorder.state != AudioRecord.STATE_INITIALIZED) {
-                              recorder.release()
-                              throw IllegalStateException("AudioRecord nie został zainicjalizowany")
-                          }
+                          val recorder = createRecorder()
                           audioRecord = recorder
-                          recorder.startRecording()
-                          updateNotification("Czekam na hasło „Darek” — tryb lokalny")
+                          updateNotification("Czekam na hasło „Joda” — tryb lokalny")
                           val buffer = ShortArray(4096)
                           while (running && !Thread.currentThread().isInterrupted) {
                               val count = recorder.read(buffer, 0, buffer.size)
@@ -266,6 +255,46 @@ jobs:
                   worker?.start()
               }
 
+              private fun createRecorder(): AudioRecord {
+                  val minBuffer = AudioRecord.getMinBufferSize(
+                      16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                  )
+                  if (minBuffer <= 0) throw IllegalStateException("Android nie udostępnił wejścia audio: " + minBuffer)
+                  val bufferSize = maxOf(minBuffer * 2, 16384)
+                  val sources = intArrayOf(
+                      MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                      MediaRecorder.AudioSource.MIC,
+                      MediaRecorder.AudioSource.DEFAULT
+                  )
+                  var lastError = "brak wejścia audio"
+                  for (source in sources) {
+                      var candidate: AudioRecord? = null
+                      try {
+                          candidate = AudioRecord(
+                              source, 16000, AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT, bufferSize
+                          )
+                          if (candidate.state != AudioRecord.STATE_INITIALIZED) {
+                              lastError = "AudioRecord source=" + source + " nie został zainicjalizowany"
+                              candidate.release()
+                              continue
+                          }
+                          candidate.startRecording()
+                          if (candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                              Log.i("JodaWake", "Mikrofon działa, source=" + source + ", buffer=" + bufferSize)
+                              return candidate
+                          }
+                          lastError = "AudioRecord source=" + source + " nie rozpoczął nagrywania"
+                          candidate.release()
+                      } catch (e: Exception) {
+                          lastError = e.message ?: "błąd uruchamiania AudioRecord"
+                          try { candidate?.release() } catch (_: Exception) {}
+                          Log.w("JodaWake", "Nie działa źródło audio " + source + ": " + lastError)
+                      }
+                  }
+                  throw IllegalStateException("Nie udało się uruchomić mikrofonu. " + lastError)
+              }
+
               private fun containsWake(text: String): Boolean {
                   // Vosk może zwrócić interpunkcję lub kilka słów naraz.
                   // Sprawdzamy całe tokeny, żeby ograniczyć przypadkowe wybudzenia.
@@ -290,7 +319,7 @@ jobs:
                   lastWake = now
                   running = false
                   try { audioRecord?.stop() } catch (_: Exception) {}
-                  updateNotification("Darek usłyszał hasło — słucham polecenia")
+                  updateNotification("JODA usłyszała hasło — słucham polecenia")
                   mainHandler.postDelayed({ startCommandListening() }, 700)
               }
 
@@ -303,11 +332,8 @@ jobs:
                           val activeModel = model ?: throw IllegalStateException("Brak lokalnego modelu polskiej mowy")
                           commandRecognizer = Recognizer(activeModel, 16000.0f)
                           val minBuffer = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
-                          recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
-                              AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, 8192))
-                          if (recorder.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Nie można uruchomić mikrofonu")
+                          recorder = createRecorder()
                           audioRecord = recorder
-                          recorder.startRecording()
                           val buffer = ShortArray(2048)
                           val command = StringBuilder()
                           var heardSpeech = false
@@ -392,13 +418,13 @@ jobs:
                   triggered.set(false)
                   running = true
                   if (model != null) startAudioLoop()
-                  updateNotification("Czekam na hasło Darek — tryb lokalny")
+                  updateNotification("Czekam na hasło Joda — tryb lokalny")
               }
 
               private fun createChannel() {
                   if (Build.VERSION.SDK_INT >= 26) {
                       getSystemService(NotificationManager::class.java).createNotificationChannel(
-                          NotificationChannel(CHANNEL_ID, "Darek — nasłuchiwanie", NotificationManager.IMPORTANCE_LOW))
+                          NotificationChannel(CHANNEL_ID, "JODA — nasłuchiwanie", NotificationManager.IMPORTANCE_LOW))
                   }
               }
 
@@ -408,7 +434,7 @@ jobs:
                   val stop = Intent(this, WakeWordService::class.java).setAction(ACTION_STOP)
                   val stopPending = PendingIntent.getService(this, 2, stop, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                   val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, CHANNEL_ID) else Notification.Builder(this)
-                  return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("Darek aktywny")
+                  return builder.setSmallIcon(android.R.drawable.ic_btn_speak_now).setContentTitle("JODA aktywna")
                       .setContentText(message).setContentIntent(openPending).setOngoing(true)
                       .addAction(android.R.drawable.ic_media_pause, "Wyłącz", stopPending).build()
               }
