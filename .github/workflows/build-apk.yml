@@ -83,6 +83,23 @@ jobs:
           PY
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+      - name: JODA SOURCE INSPECTION (read original project before migration)
+        run: |
+          echo '===== README-PL.txt ====='
+          cat "$PROJECT_DIR/README-PL.txt"
+          echo '===== settings.gradle.kts ====='
+          cat "$PROJECT_DIR/settings.gradle.kts"
+          echo '===== root build.gradle.kts ====='
+          cat "$PROJECT_DIR/build.gradle.kts"
+          echo '===== app/build.gradle.kts ====='
+          cat "$PROJECT_DIR/app/build.gradle.kts"
+          echo '===== AndroidManifest.xml ====='
+          cat "$PROJECT_DIR/app/src/main/AndroidManifest.xml"
+          echo '===== MainActivity.kt ====='
+          cat "$PROJECT_DIR/app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          echo '===== styles.xml ====='
+          cat "$PROJECT_DIR/app/src/main/res/values/styles.xml"
+
       - name: Download offline Polish wake-word model
         run: |
           mkdir -p "$PROJECT_DIR/app/src/main/assets"
