@@ -3856,9 +3856,10 @@ jobs:
           if start < 0 or end < 0:
               raise SystemExit("Nie znaleziono bloku onCreate do diagnostyki")
           block = s[start:end]
-          block = block.replace("ensureWakePermissionsAndStart()", "// Diagnostyka: nasłuchiwanie uruchomimy dopiero po potwierdzeniu stabilnego startu twarzy.")
-          block = block.replace("startAutomaticModelDownload()", "// Diagnostyka: pobieranie modelu odłożone do czasu potwierdzenia stabilnego startu.")
-          block = block.replace("if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()", "// Diagnostyka: bez uruchamiania usług głosowych podczas pierwszego startu.")
+          # Restore the complete voice and offline-model startup; diagnostics must not ship a silent face-only shell.
+          block = block.replace("// Diagnostyka: nasłuchiwanie uruchomimy dopiero po potwierdzeniu stabilnego startu twarzy.", "ensureWakePermissionsAndStart()")
+          block = block.replace("// Diagnostyka: pobieranie modelu odłożone do czasu potwierdzenia stabilnego startu.", "startAutomaticModelDownload()")
+          block = block.replace("// Diagnostyka: bez uruchamiania usług głosowych podczas pierwszego startu.", "if (intent?.action == WakeWordService.ACTION_WAKE) startVoiceAfterWake()")
           s = s[:start] + block + s[end:]
           p.write_text(s)
           print("Startup isolated: face launches without microphone service or model download.")
