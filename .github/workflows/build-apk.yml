@@ -2416,6 +2416,201 @@ jobs:
           print("Applied premium JODA dark interface.")
           PY
 
+      - name: Apply JODA QUANTUM interface redesign
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          m = re.search(r'(?m)^\\s*private fun buildUi\\(\\) \\{', s)
+          if not m: raise SystemExit("buildUi not found for Quantum redesign")
+          nxt = re.search(r'(?m)^\\s*private fun ', s[m.end():])
+          if not nxt: raise SystemExit("buildUi end not found")
+          end = m.end() + nxt.start()
+          replacement = r'''              private fun buildUi() {
+                  val cyan = 0xFF72F4F0.toInt()
+                  val violet = 0xFF9B8CFF.toInt()
+                  val white = 0xFFF4F7FF.toInt()
+                  val muted = 0xFF91A4C0.toInt()
+                  fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+                  fun label(v: String, size: Float, color: Int, bold: Boolean = false) =
+                      TextView(this).apply {
+                          text = v; textSize = size; setTextColor(color)
+                          if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
+                      }
+                  fun surface(a: Int, b: Int, radius: Int = 22, stroke: Int = 0x6659DCEB) =
+                      android.graphics.drawable.GradientDrawable(
+                          android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(a, b)
+                      ).apply { cornerRadius = dp(radius).toFloat(); setStroke(dp(1), stroke) }
+                  fun action(v: String, primary: Boolean = false, click: () -> Unit) =
+                      Button(this).apply {
+                          text = v; isAllCaps = false; textSize = 13f
+                          setTextColor(if (primary) 0xFF07131C.toInt() else white)
+                          background = surface(if (primary) cyan else 0xFF18253C.toInt(),
+                              if (primary) 0xFF55AFC8.toInt() else 0xFF101A2D.toInt(), 15)
+                          setPadding(dp(9), dp(7), dp(9), dp(7))
+                          setOnClickListener { click() }
+                      }
+                  val outer = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(16), dp(12), dp(16), dp(18))
+                      background = android.graphics.drawable.GradientDrawable(
+                          android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                          intArrayOf(0xFF080D1C.toInt(), 0xFF11152B.toInt(), 0xFF070B14.toInt())
+                      )
+                  }
+                  val scrollPage = ScrollView(this).apply { isFillViewport = true }
+                  val page = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(0, 0, 0, dp(8))
+                  }
+                  val top = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(2), dp(7), dp(2), dp(14))
+                  }
+                  val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  brand.addView(label("J O D A", 26f, white, true))
+                  brand.addView(label("QUANTUM  /  PERSONAL AI", 9f, cyan, true))
+                  top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+                  val live = label("● SYSTEM ONLINE", 9f, cyan, true).apply {
+                      setPadding(dp(10), dp(8), dp(10), dp(8)); background = surface(0xFF10283A.toInt(), 0xFF10172C.toInt(), 12)
+                  }
+                  top.addView(live)
+                  page.addView(top)
+
+                  val hero = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                      setPadding(dp(12), dp(18), dp(12), dp(18))
+                      background = surface(0xFF17233B.toInt(), 0xFF101329.toInt(), 28, 0x995BDBEF.toInt())
+                  }
+                  hero.addView(label("YOUR PRIVATE INTELLIGENCE", 9f, muted, true).apply { gravity = Gravity.CENTER })
+                  val visual = android.widget.FrameLayout(this).apply {
+                      val outerRing = android.view.View(this@MainActivity).apply {
+                          background = android.graphics.drawable.GradientDrawable().apply {
+                              shape = android.graphics.drawable.GradientDrawable.OVAL
+                              setColor(android.graphics.Color.TRANSPARENT); setStroke(dp(1), 0xAA9B8CFF.toInt())
+                          }
+                      }
+                      val innerRing = android.view.View(this@MainActivity).apply {
+                          background = android.graphics.drawable.GradientDrawable().apply {
+                              shape = android.graphics.drawable.GradientDrawable.OVAL
+                              setColor(android.graphics.Color.TRANSPARENT); setStroke(dp(2), 0xAA72F4F0.toInt())
+                          }
+                      }
+                      val nucleus = TextView(this@MainActivity).apply {
+                          text = "J"; textSize = 48f; gravity = Gravity.CENTER
+                          setTextColor(0xFF07131C.toInt())
+                          typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.BOLD)
+                          background = android.graphics.drawable.GradientDrawable(
+                              android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                              intArrayOf(0xFFE0FFFF.toInt(), 0xFF72F4F0.toInt(), 0xFF7778D8.toInt())
+                          ).apply { shape = android.graphics.drawable.GradientDrawable.OVAL }
+                          elevation = dp(18).toFloat()
+                      }
+                      addView(outerRing, android.widget.FrameLayout.LayoutParams(dp(176), dp(176), Gravity.CENTER))
+                      addView(innerRing, android.widget.FrameLayout.LayoutParams(dp(142), dp(142), Gravity.CENTER))
+                      addView(nucleus, android.widget.FrameLayout.LayoutParams(dp(104), dp(104), Gravity.CENTER))
+                      android.animation.ObjectAnimator.ofFloat(outerRing, android.view.View.ROTATION, 0f, 360f).apply {
+                          duration = 24000; repeatCount = android.animation.ValueAnimator.INFINITE
+                          interpolator = android.view.animation.LinearInterpolator(); start()
+                      }
+                      listOf(innerRing, nucleus).forEachIndexed { index, view ->
+                          android.animation.ObjectAnimator.ofFloat(view, android.view.View.SCALE_X, 1f, if (index == 0) 1.12f else 1.035f).apply {
+                              duration = 2100L + index * 500L; repeatCount = android.animation.ValueAnimator.INFINITE
+                              repeatMode = android.animation.ValueAnimator.REVERSE; start()
+                          }
+                          android.animation.ObjectAnimator.ofFloat(view, android.view.View.SCALE_Y, 1f, if (index == 0) 1.12f else 1.035f).apply {
+                              duration = 2100L + index * 500L; repeatCount = android.animation.ValueAnimator.INFINITE
+                              repeatMode = android.animation.ValueAnimator.REVERSE; start()
+                          }
+                      }
+                  }
+                  hero.addView(visual, LinearLayout.LayoutParams(dp(190), dp(190)).apply { topMargin = dp(8) })
+                  hero.addView(label("J O D A   /   N E U R A L   C O R E", 10f, cyan, true).apply { gravity = Gravity.CENTER })
+                  hero.addView(label("Jestem gotowa.", 23f, white, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(3)) })
+                  hero.addView(label("Twoja prywatna asystentka. Działa lokalnie.", 11f, muted).apply { gravity = Gravity.CENTER })
+                  hero.addView(action("◉    ROZPOCZNIJ ROZMOWĘ", true) { listen() },
+                      LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(16) })
+                  val heroParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(5) }
+                  page.addView(hero, heroParams)
+
+                  val metrics = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, dp(16))
+                  }
+                  fun metric(value: String, caption: String, color: Int): LinearLayout =
+                      LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                          setPadding(dp(5), dp(12), dp(5), dp(12)); background = surface(0xFF111D32.toInt(), 0xFF0C1424.toInt(), 16)
+                          addView(label(value, 12f, color, true).apply { gravity = Gravity.CENTER })
+                          addView(label(caption, 8f, muted, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0) })
+                      }
+                  metrics.addView(metric("LOCAL", "OFFLINE", cyan), LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(5) })
+                  metrics.addView(metric("PL", "POLSKI", violet), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(3); marginEnd = dp(3) })
+                  metrics.addView(metric("SAFE", "PRYWATNY", cyan), LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = dp(5) })
+                  page.addView(metrics)
+
+                  val section = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                  section.addView(label("CENTRUM DOWODZENIA", 10f, muted, true), LinearLayout.LayoutParams(0, -2, 1f))
+                  section.addView(label("LIVE SESSION  ◉", 8f, cyan, true))
+                  page.addView(section)
+                  transcript = TextView(this).apply {
+                      textSize = 14f; setTextColor(white); setPadding(dp(14), dp(13), dp(14), dp(13))
+                  }
+                  val chat = ScrollView(this).apply {
+                      background = surface(0xFF101A2B.toInt(), 0xFF0A1220.toInt(), 18)
+                      addView(transcript)
+                  }
+                  page.addView(chat, LinearLayout.LayoutParams(-1, dp(150)).apply { topMargin = dp(9); bottomMargin = dp(14) })
+
+                  page.addView(label("SZYBKI DOSTĘP", 10f, muted, true).apply { setPadding(dp(2), 0, 0, dp(9)) })
+                  val rowA = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  rowA.addView(action("▶  Nasłuchuj") { ensureWakePermissionsAndStart() }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(5) })
+                  rowA.addView(action("■  Zatrzymaj") {
+                      stopService(Intent(this@MainActivity, WakeWordService::class.java))
+                      addLine("JODA", "Nasłuchiwanie wyłączone.")
+                  }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(5) })
+                  page.addView(rowA)
+                  val rowB = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  rowB.addView(action("↓  Pobierz AI offline", true) { downloadLocalModel() }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginEnd = dp(5) })
+                  rowB.addView(action("▤  Pamięć") { showMemory() }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(5) })
+                  page.addView(rowB, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                  page.addView(action("＋  Zapisz notatkę") { saveNote() },
+                      LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(8) })
+                  page.addView(label("JODA QUANTUM  •  PRIVATE BY DESIGN", 8f, muted, true).apply {
+                      gravity = Gravity.CENTER; setPadding(0, dp(16), 0, dp(8))
+                  })
+                  scrollPage.addView(page)
+                  outer.addView(scrollPage, LinearLayout.LayoutParams(-1, 0, 1f))
+
+                  val composer = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(8), dp(3), dp(7), dp(3)); background = surface(0xFF18243A.toInt(), 0xFF0D1526.toInt(), 18)
+                  }
+                  input = EditText(this).apply {
+                      hint = "Wpisz polecenie dla JODY…"; textSize = 14f
+                      setTextColor(white); setHintTextColor(muted); setBackgroundColor(android.graphics.Color.TRANSPARENT)
+                      maxLines = 2; setPadding(dp(8), dp(8), dp(8), dp(8))
+                  }
+                  send = Button(this).apply {
+                      text = "➤"; textSize = 18f; isAllCaps = false; setTextColor(0xFF07131C.toInt())
+                      background = surface(cyan, 0xFF5AB9D2.toInt(), 14)
+                      setOnClickListener {
+                          val msg = input.text.toString().trim()
+                          if (msg.isNotEmpty()) { input.setText(""); askAi(msg) }
+                      }
+                  }
+                  composer.addView(input, LinearLayout.LayoutParams(0, -2, 1f))
+                  composer.addView(send, LinearLayout.LayoutParams(dp(52), dp(46)))
+                  outer.addView(composer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                  setContentView(outer)
+              }
+          '''
+          s = s[:m.start()] + replacement + s[end:]
+          p.write_text(s)
+          print("Applied JODA QUANTUM complete interface redesign.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
