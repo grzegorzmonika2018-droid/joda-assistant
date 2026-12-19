@@ -1194,92 +1194,10 @@ jobs:
         run: |
           echo "Microphone lifecycle is handled by the serialized wake-to-command handoff and recorder fallback."
 
-      - name: Stabilize microphone handoff and capture spoken commands
+      - name: Skip obsolete microphone patch (final service is generated later)
         run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
-          s = p.read_text()
-          old = "mainHandler.postDelayed({ startCommandListening() }, 700)"
-          if old in s:
-              s = s.replace(old, "waitForWakeRecorderAndStartCommand()", 1)
-          elif "mainHandler.post { speakPromptThenListen() }" not in s:
-              raise SystemExit("Nie znaleziono przejścia od hasła do potwierdzenia głosowego")
-          anchor = "private fun startCommandListening()"
-          if anchor not in s:
-              raise SystemExit("Nie znaleziono funkcji rozpoznawania polecenia")
-          method = """private fun waitForWakeRecorderAndStartCommand(attempt: Int = 0) {
-                  val previous = worker
-                  if (previous != null && previous.isAlive && attempt < 30) {
-                      mainHandler.postDelayed({ waitForWakeRecorderAndStartCommand(attempt + 1) }, 100)
-                      return
-                  }
-                  if (previous != null && previous.isAlive) {
-                      Log.w("DarekWake", "Wake recorder did not stop in time")
-                  }
-                  startCommandListening()
-              }
-
-              """
-          s = s.replace(anchor, method + anchor, 1)
-          # Po zakończeniu powitania poczekaj, aż wątek nasłuchu hasła zwolni mikrofon.
-          s = s.replace("mainHandler.post { startCommandListening() }", "mainHandler.post { waitForWakeRecorderAndStartCommand() }")
-          import re
-          s, rms_count = re.subn(
-              r"if \(rms > [0-9.]+\) \{ heardSpeech = true; lastVoiceAt = now \}",
-              "if (rms > 180.0) { heardSpeech = true; lastVoiceAt = now }",
-              s,
-              count=1
-          )
-          if rms_count != 1:
-              raise SystemExit("Nie znaleziono instrukcji progu wykrywania mowy")
-          old_partial = 'if (partial.isNotBlank()) { lastPartial = partial; if (heardSpeech) lastVoiceAt = now }'
-          if old_partial not in s:
-              raise SystemExit("Nie znaleziono obsługi częściowego rozpoznania")
-          new_partial = """if (partial.isNotBlank()) {
-                                      heardSpeech = true
-                                      lastVoiceAt = now
-                                      command.setLength(0)
-                                      command.append(partial)
-                                  }"""
-          s = s.replace(old_partial, new_partial, 1)
-          old_tail = 'if (tail.isNotBlank()) { if (command.isNotEmpty()) command.append(" "); command.append(tail) }'
-          if old_tail not in s:
-              raise SystemExit("Nie znaleziono końcowego odczytu polecenia")
-          new_tail = """if (tail.isNotBlank()) {
-                              command.setLength(0)
-                              command.append(tail)
-                          }"""
-          s = s.replace(old_tail, new_tail, 1)
-
-          # Rozróżnij brak sygnału z mikrofonu od sygnału, którego Vosk nie zamienił na tekst.
-          heard_anchor = "var heardSpeech = false"
-          if heard_anchor not in s:
-              raise SystemExit("Nie znaleziono flagi wykrywania mowy")
-          s = s.replace(heard_anchor, heard_anchor + "\n                          var peakRms = 0.0", 1)
-          rms_anchor = "val rms = kotlin.math.sqrt(energy / n)"
-          if rms_anchor not in s:
-              raise SystemExit("Nie znaleziono obliczania poziomu dźwięku")
-          s = s.replace(rms_anchor, rms_anchor + "\n                              if (rms > peakRms) peakRms = rms", 1)
-          import re
-          pattern = r"(?m)^([ \t]*)val spoken = command\.toString\(\)\.trim\(\)\.ifBlank \{ lastPartial\.trim\(\) \}\n[ \t]*if \(spoken\.isBlank\(\)\) speakInBackground\(\"Nie usłyszałem polecenia\. Powiedz jeszcze raz Darek\.\"\)\n[ \t]*else answerInBackground\(spoken\)"
-          def diagnostic(match):
-              i = match.group(1)
-              return "\n".join([
-                  i + 'val spoken = command.toString().trim().ifBlank { lastPartial.trim() }',
-                  i + 'if (spoken.isBlank()) {',
-                  i + '    Log.w("DarekWake", "Brak transkrypcji. peakRms=" + peakRms + ", heardSpeech=" + heardSpeech + ", recorderState=" + (recorder?.state ?: -1) + ", recordingState=" + (recorder?.recordingState ?: -1))',
-                  i + '    if (heardSpeech) speakInBackground("Mikrofon odbiera dźwięk, ale nie rozpoznaję słów. Powiedz krótkie polecenie.")',
-                  i + '    else speakInBackground("Nie odbieram głosu z mikrofonu. Sprawdź dostęp do mikrofonu i spróbuj ponownie.")',
-                  i + '} else answerInBackground(spoken)'
-              ])
-          s, count = re.subn(pattern, diagnostic, s, count=1)
-          if count != 1:
-              raise SystemExit("Nie znaleziono instrukcji kończącej rozpoznawanie — przerwano bez zmian")
-          p.write_text(s)
-          print("Poprawiono przekazanie mikrofonu i przechwytywanie częściowej transkrypcji.")
-          PY
+          echo "Pominięto nieaktualną modyfikację starego WakeWordService.kt."
+          echo "Końcowy moduł głosowy jest instalowany i poprawiany w późniejszych krokach workflow."
 
       - name: Diagnose continuous microphone input on Samsung
         run: |
