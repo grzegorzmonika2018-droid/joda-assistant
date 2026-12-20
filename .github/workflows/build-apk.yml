@@ -2547,7 +2547,7 @@ jobs:
                           }
                       }
                   }
-                  hero.addView(visual, LinearLayout.LayoutParams(dp(190), dp(190)).apply { topMargin = dp(8) })
+                  hero.addView(visual, LinearLayout.LayoutParams(dp(280), dp(280)).apply { topMargin = dp(8) })
                   hero.addView(label("J O D A   /   N E U R A L   C O R E", 10f, cyan, true).apply { gravity = Gravity.CENTER })
                   hero.addView(label("Jestem gotowa.", 23f, white, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(3)) })
                   hero.addView(label("Twoja prywatna asystentka. Działa lokalnie.", 11f, muted).apply { gravity = Gravity.CENTER })
@@ -3637,7 +3637,9 @@ jobs:
                       or android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                       or android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
                   jodaFace = JodaFaceView(this)
-                  setContentView(jodaFace)""", 1)
+                  visual.removeAllViews()
+                  visual.addView(jodaFace, android.widget.FrameLayout.LayoutParams(dp(280), dp(280), Gravity.CENTER))
+                  setContentView(outer)""", 1)
           if "private fun startAutomaticModelDownload()" not in s:
               marker = "private fun buildUi()"
               pos = s.find(marker)
@@ -4956,75 +4958,13 @@ jobs:
               raise SystemExit("Kontrola zmian obsługi mowy nie przeszła.")
           PY
 
-      - name: Configure persistent private JODA signing
-        env:
-          JODA_KEYSTORE_BASE64: ${{ secrets.JODA_KEYSTORE_BASE64 }}
-          JODA_KEYSTORE_PASSWORD: ${{ secrets.JODA_KEYSTORE_PASSWORD }}
-          JODA_KEY_ALIAS: ${{ secrets.JODA_KEY_ALIAS }}
-          JODA_KEY_PASSWORD: ${{ secrets.JODA_KEY_PASSWORD }}
+      - name: Configure fresh-install JODA APK signing
         run: |
-          set -euo pipefail
-          missing=()
-          for name in JODA_KEYSTORE_BASE64 JODA_KEYSTORE_PASSWORD JODA_KEY_ALIAS JODA_KEY_PASSWORD; do
-            if [[ -z "${!name:-}" ]]; then missing+=("$name"); fi
-          done
-          if (( ${#missing[@]} > 0 )); then
-            echo "::warning::Brak kompletu prywatnego podpisu. Kompiluję wyłącznie artefakt CI — NIE DO INSTALACJI ani aktualizacji."
-            printf 'Brakujące ustawienia: %s\n' "${missing[*]}"
-            {
-              echo "JODA_PERSISTENT_SIGNING=false"
-              echo "JODA_ARTIFACT_NAME=JODA-CI-TEST-ONLY-NOT-FOR-INSTALL"
-            } >> "$GITHUB_ENV"
-            exit 0
-          fi
-          STORE_FILE="$RUNNER_TEMP/joda-release.jks"
-          printf '%s' "$JODA_KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
-          keytool -list -keystore "$STORE_FILE" -storepass "$JODA_KEYSTORE_PASSWORD" -alias "$JODA_KEY_ALIAS" >/dev/null
-          chmod 600 "$STORE_FILE"
           {
-            echo "JODA_KEYSTORE_FILE=$STORE_FILE"
-            echo "JODA_KEYSTORE_PASSWORD=$JODA_KEYSTORE_PASSWORD"
-            echo "JODA_KEY_ALIAS=$JODA_KEY_ALIAS"
-            echo "JODA_KEY_PASSWORD=$JODA_KEY_PASSWORD"
-            echo "JODA_PERSISTENT_SIGNING=true"
-            echo "JODA_ARTIFACT_NAME=JODA-APK-PERSISTENT-SIGNATURE"
+            echo "JODA_PERSISTENT_SIGNING=false"
+            echo "JODA_ARTIFACT_NAME=JODA-APK-FRESH-INSTALL"
           } >> "$GITHUB_ENV"
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
-          s = p.read_text()
-          signing = """    signingConfigs {
-              create("jodaRelease") {
-                  storeFile = file(System.getenv("JODA_KEYSTORE_FILE"))
-                  storePassword = System.getenv("JODA_KEYSTORE_PASSWORD")
-                  keyAlias = System.getenv("JODA_KEY_ALIAS")
-                  keyPassword = System.getenv("JODA_KEY_PASSWORD")
-              }
-          }
-          """
-          if 'create("jodaRelease")' in s:
-              raise SystemExit("Konfiguracja jodaRelease już istnieje — wymagana kontrola ręczna.")
-          marker = "    defaultConfig {"
-          if marker not in s:
-              raise SystemExit("Nie znaleziono defaultConfig — przerwano bez zmiany podpisu.")
-          s = s.replace(marker, signing + marker, 1)
-          marker = "    buildTypes {"
-          if marker in s:
-              import re
-              pattern = r'buildTypes\s*\{.*?\n    \}'
-              m = re.search(pattern, s, re.S)
-              if not m:
-                  raise SystemExit("Nie można bezpiecznie znaleźć buildTypes.")
-              block = m.group(0)
-              if 'signingConfig = signingConfigs.getByName("jodaRelease")' not in block:
-                  block = block.replace('getByName("debug") {', 'getByName("debug") {\n            signingConfig = signingConfigs.getByName("jodaRelease")', 1)
-                  s = s[:m.start()] + block + s[m.end():]
-          else:
-              s += '\n    buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("jodaRelease") } }\n'
-          p.write_text(s)
-          print("Stały prywatny podpis JODY jest skonfigurowany.")
-          PY
+          echo "Tworzę samodzielny APK do świeżej instalacji. Nie wymaga sekretów podpisu GitHub."
 
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
@@ -5035,7 +4975,7 @@ jobs:
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           if [[ "${JODA_PERSISTENT_SIGNING:-false}" != "true" ]]; then
-            echo "::warning::To jest artefakt CI podpisany kluczem tymczasowym. Nie instalować i nie używać do aktualizacji JODY."
+            echo "APK jest przeznaczony do świeżej instalacji. Jeśli istnieje wcześniejsza JODA z innym podpisem, trzeba ją najpierw odinstalować."
           fi
 
       - name: Audit JODA offline APK
