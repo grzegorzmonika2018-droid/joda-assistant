@@ -4556,30 +4556,29 @@ jobs:
           src = root / "app/src/main/java/pl/joda/assistant"
           diag = src / "JodaDiagnosticsActivity.kt"
           s = diag.read_text()
-          if "JodaOnlineAI.showSettings(this)" not in s:
-              old = '''                  root.addView(title)
-                  root.addView(ScrollView(this).apply { addView(details) },
-                      LinearLayout.LayoutParams(-1, 0, 1f))
-                  root.addView(share)
-                  root.addView(close)'''
-              new = '''                  root.addView(title)
-                  root.addView(ScrollView(this).apply { addView(details) },
-                      LinearLayout.LayoutParams(-1, 0, 1f))
-                  val onlineStatus = TextView(this).apply {
-                      text = JodaOnlineAI.status(this@JodaDiagnosticsActivity)
-                      textSize = 13f
-                      setTextColor(android.graphics.Color.rgb(140, 236, 255))
-                      setPadding(0, 12, 0, 12)
-                  }
-                  root.addView(onlineStatus)
-                  val online = Button(this).apply {
-                      text = "USTAW AI ONLINE • OPENAI"
-                      setOnClickListener { JodaOnlineAI.showSettings(this@JodaDiagnosticsActivity) }
-                  }
-                  root.addView(online)
-                  root.addView(share)'''
-              if old not in s: raise SystemExit("Nie znaleziono miejsca ustawień w diagnostyce JODY")
-              diag.write_text(s.replace(old, new, 1))
+          if "JodaOnlineAI.showSettings(this@JodaDiagnosticsActivity)" not in s:
+              import re
+              marker = re.search(r"(?m)^([ \\t]*)root\\.addView\\(share\\)\\s*$", s)
+              if not marker:
+                  raise SystemExit("Nie znaleziono przycisku udostępniania w diagnostyce JODY")
+              indent = marker.group(1)
+              block = "\\n".join([
+                  indent + "val onlineStatus = TextView(this).apply {",
+                  indent + "    text = JodaOnlineAI.status(this@JodaDiagnosticsActivity)",
+                  indent + "    textSize = 13f",
+                  indent + "    setTextColor(android.graphics.Color.rgb(140, 236, 255))",
+                  indent + "    setPadding(0, 12, 0, 12)",
+                  indent + "}",
+                  indent + "root.addView(onlineStatus)",
+                  indent + "val online = Button(this).apply {",
+                  indent + '    text = "USTAW AI ONLINE • OPENAI"',
+                  indent + "    setOnClickListener { JodaOnlineAI.showSettings(this@JodaDiagnosticsActivity) }",
+                  indent + "}",
+                  indent + "root.addView(online)",
+                  indent + "root.addView(share)"
+              ])
+              s = s[:marker.start()] + block + s[marker.end():]
+              diag.write_text(s)
 
           main = src / "MainActivity.kt"
           s = main.read_text()
