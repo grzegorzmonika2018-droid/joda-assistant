@@ -4584,7 +4584,7 @@ jobs:
           s = main.read_text()
           old = '''val native = phone ?: web ?: JodaNativeEngine(this).respond(message)'''
           new = '''val online = if (phone == null && web == null) JodaOnlineAI.answer(this, message) else null
-                          val native = phone ?: web ?: online ?: JodaNativeEngine(this).respond(message)'''
+                          val native = phone ?: web ?: online ?: (if (DarekLocalAI.isModelDownloaded(this)) DarekLocalAI.answer(this, message) else null) ?: JodaNativeEngine(this).respond(message) ?: JodaNativeEngine(this).unknown(message)'''
           if old not in s: raise SystemExit("Nie znaleziono tekstowego routingu JODY do AI")
           main.write_text(s.replace(old, new, 1))
 
@@ -4593,7 +4593,7 @@ jobs:
           old = '''val native = jodaPhoneActionResult ?: jodaWebSearchResult ?: local ?: JodaNativeEngine(this).respond(message)'''
           new = '''val jodaOnlineReply = if (jodaPhoneActionResult == null && jodaWebSearchResult == null && local == null)
                               JodaOnlineAI.answer(this, message) else null
-                          val native = jodaPhoneActionResult ?: jodaWebSearchResult ?: local ?: jodaOnlineReply ?: JodaNativeEngine(this).respond(message)'''
+                          val native = jodaPhoneActionResult ?: jodaWebSearchResult ?: local ?: jodaOnlineReply ?: (if (DarekLocalAI.isModelDownloaded(this)) DarekLocalAI.answer(this, message) else null) ?: JodaNativeEngine(this).respond(message) ?: JodaNativeEngine(this).unknown(message)'''
           if old not in s: raise SystemExit("Nie znaleziono głosowego routingu JODY do AI")
           wake.write_text(s.replace(old, new, 1))
 
