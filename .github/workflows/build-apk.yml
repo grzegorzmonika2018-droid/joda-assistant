@@ -3925,9 +3925,21 @@ jobs:
               s += '\n\ndependencies {\n    '+dep+'\n}\n'
               p.write_text(s)
           PY
-          # Female Adult 07 Rocketbox avatar: MIT-licensed GLB with ARKit facial morph targets.
-          curl -L --fail --retry 3 "https://cdn.jsdelivr.net/gh/927tanmay/react-ai-voice-avatar@avatars-v2/assets/avatars/ananya.glb" -o "$ASSET_DIR/ananya.glb"
-          curl -L --fail --retry 3 "https://raw.githubusercontent.com/927tanmay/react-ai-voice-avatar/main/assets/avatars/LICENSE.md" -o "$ASSET_DIR/AVATAR-LICENSE.txt"
+          # Prefer the approved custom JODA avatar when supplied in the repository.
+          # Required path: avatar/joda-wife.glb, with its licence at avatar/LICENSE.txt.
+          # Keep the known-good fallback until the rigged custom GLB is supplied.
+          if [ -s "avatar/joda-wife.glb" ] && [ -s "avatar/LICENSE.txt" ]; then
+            cp "avatar/joda-wife.glb" "$ASSET_DIR/joda-wife.glb"
+            cp "avatar/LICENSE.txt" "$ASSET_DIR/AVATAR-LICENSE.txt"
+            AVATAR_FILE="joda-wife.glb"
+            echo "Using custom JODA avatar from avatar/joda-wife.glb"
+          else
+            curl -L --fail --retry 3 "https://cdn.jsdelivr.net/gh/927tanmay/react-ai-voice-avatar@avatars-v2/assets/avatars/ananya.glb" -o "$ASSET_DIR/ananya.glb"
+            curl -L --fail --retry 3 "https://raw.githubusercontent.com/927tanmay/react-ai-voice-avatar/main/assets/avatars/LICENSE.md" -o "$ASSET_DIR/AVATAR-LICENSE.txt"
+            AVATAR_FILE="ananya.glb"
+            echo "Custom JODA GLB or licence not present; using fallback avatar for this build."
+          fi
+          echo "AVATAR_FILE=$AVATAR_FILE" >> "$GITHUB_ENV"
           # Bundle Three.js and GLTFLoader locally: the face renderer must work without internet.
           curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" -o "$ASSET_DIR/three.module.js"
           curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js" -o "$ASSET_DIR/GLTFLoader.js"
@@ -3971,7 +3983,7 @@ jobs:
           python3 - <<'PY'
           import json, struct, os
           from pathlib import Path
-          p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda/ananya.glb"
+          p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda/"+os.environ.get("AVATAR_FILE","ananya.glb")
           data=p.read_bytes()
           if data[:4] != b"glTF": raise SystemExit("Avatar is not a binary glTF file")
           version,length=struct.unpack_from("<II",data,4)
@@ -3993,7 +4005,7 @@ jobs:
           PY
           cat > "$ASSET_DIR/index.html" <<'HTML'
           <!doctype html>
-          <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <html lang="pl" data-avatar="$AVATAR_FILE"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
           <style>
           *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050912}
           body{background:radial-gradient(ellipse at 50% 40%,#182432 0%,#0a111d 48%,#03060c 100%)}
@@ -4042,7 +4054,7 @@ jobs:
               window.jodaStatus=v=>{status.textContent=String(v||'JODA').toUpperCase()};
               window.jodaSpeaking=v=>{speaking=!!v};
               status.textContent='JODA • ŁADOWANIE TWARZY';
-              new GLTFLoader().load('./ananya.glb',g=>{
+              new GLTFLoader().load('./'+(document.documentElement.dataset.avatar||'ananya.glb'),g=>{
                 const model=g.scene;root.add(model);
                 const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
                 const scale=2.25/Math.max(size.y,.01);model.scale.setScalar(scale);
