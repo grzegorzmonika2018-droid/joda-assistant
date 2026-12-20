@@ -3903,29 +3903,40 @@ jobs:
           print("Restored voice/model startup, guarded face-only transcript helpers and connected avatar mouth to TTS.")
           PY
 
-      - name: Make animated JODA face the actual launch screen
+      - name: Attach animated JODA face without replacing the main UI
         run: |
           python3 - <<'PY'
-          import os, re
+          import os
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
           if "private lateinit var jodaFace: JodaFaceView" not in s:
-              s = s.replace("private lateinit var send: Button", "private lateinit var send: Button\\n              private lateinit var jodaFace: JodaFaceView", 1)
-          # Replace the actual Quantum layout root, not the obsolete 'root' identifier.
-          if "setContentView(outer)" not in s:
-              raise SystemExit("Nie znaleziono końcowego setContentView(outer) — przerwano, aby nie publikować starego ekranu.")
-          s = s.replace("setContentView(outer)", """jodaFace = JodaFaceView(this)
+              marker = "private lateinit var send: Button"
+              if marker not in s:
+                  raise SystemExit("Nie znaleziono pola send w MainActivity")
+              s = s.replace(marker, marker + "\\n              private lateinit var jodaFace: JodaFaceView", 1)
+          # The native face must live inside the existing hero visual container.
+          # Never replace the complete conversation UI with the face view.
+          if "visual.addView(jodaFace" not in s:
+              target = "setContentView(outer)"
+              if target not in s:
+                  target = "setContentView(root)"
+              if target not in s:
+                  raise SystemExit("Nie znaleziono głównego setContentView w MainActivity")
+              attach = """jodaFace = JodaFaceView(this)
                   window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                   window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
                       android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                   visual.removeAllViews()
                   visual.addView(jodaFace, android.widget.FrameLayout.LayoutParams(dp(280), dp(280), Gravity.CENTER))
-                  setContentView(outer)""", 1)
-          if "setContentView(jodaFace)" not in s:
-              raise SystemExit("Ekran JODA nie został podłączony.")
+                  """ + target
+              s = s.replace(target, attach, 1)
+          if "setContentView(jodaFace)" in s:
+              raise SystemExit("Wykryto błędne zastąpienie całego interfejsu twarzą JODY")
+          if "visual.addView(jodaFace" not in s or "setContentView(outer)" not in s:
+              raise SystemExit("Twarz JODY nie jest osadzona w pełnym interfejsie")
           p.write_text(s)
-          print("Verified: MainActivity now attaches JodaFaceView as the only visible launch screen.")
+          print("PASS: JodaFaceView osadzony w pełnym interfejsie; rozmowa i przyciski zachowane.")
           PY
 
       - name: Install genuine offline JODA 3D avatar
