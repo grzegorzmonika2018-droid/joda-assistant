@@ -92,9 +92,9 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
           s = p.read_text()
-          if not re.search(r'\\bversionCode\\s*=\\s*\\d+', s):
+          if not re.search(r'\bversionCode\s*=\s*\d+', s):
               raise SystemExit("Nie znaleziono versionCode — przerywam, aby nie zmienić tożsamości aplikacji.")
-          s = re.sub(r'(\\bversionCode\\s*=\\s*)\\d+', lambda m: m.group(1) + os.environ["VERSION_CODE"], s, count=1)
+          s = re.sub(r'(\bversionCode\s*=\s*)\d+', lambda m: m.group(1) + os.environ["VERSION_CODE"], s, count=1)
           p.write_text(s)
           print("Ustawiono versionCode =", os.environ["VERSION_CODE"])
           PY
