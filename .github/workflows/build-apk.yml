@@ -3995,10 +3995,13 @@ jobs:
           <!doctype html>
           <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
           <style>
-          *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#030b17}
-          #stage{position:absolute;inset:0}canvas{display:block;width:100%;height:100%}
-          #status{position:absolute;bottom:7%;left:0;width:100%;text-align:center;color:#8cecff;font:500 12px system-ui;letter-spacing:3px;text-shadow:0 0 14px #28cfff}
-          #line{position:absolute;bottom:5.5%;left:27%;width:46%;height:1px;background:linear-gradient(90deg,transparent,#3bdcff,transparent)}
+          *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050912}
+          body{background:radial-gradient(ellipse at 50% 40%,#182432 0%,#0a111d 48%,#03060c 100%)}
+          #stage{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,rgba(74,126,150,.16),transparent 58%)}
+          #stage:after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 48%,rgba(0,0,0,.42) 100%)}
+          canvas{display:block;width:100%;height:100%}
+          #status{position:absolute;bottom:3.2%;left:0;width:100%;text-align:center;color:rgba(177,218,228,.48);font:500 9px system-ui;letter-spacing:2.5px;text-shadow:0 0 12px rgba(40,207,255,.25)}
+          #line{position:absolute;bottom:2.5%;left:38%;width:24%;height:1px;background:linear-gradient(90deg,transparent,rgba(115,192,209,.35),transparent)}
           </style>
           </head>
           <body><div id="stage"></div><div id="status">JODA • URUCHAMIAM</div><div id="line"></div>
@@ -4027,14 +4030,14 @@ jobs:
               try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'}); }
               catch(error){fail('WEBGL NIEDOSTĘPNY',error);return;}
               renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
-              renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;
+              renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
               stage.appendChild(renderer.domElement);window.jodaRendererStarted=true;
-              scene.add(new THREE.HemisphereLight(0xbdeeff,0x102034,2.1));
-              const key=new THREE.DirectionalLight(0xffe6d4,3.2);key.position.set(-2,3,4);scene.add(key);
-              const rim=new THREE.PointLight(0x21cfff,24,8);rim.position.set(1.7,2.2,-1);scene.add(rim);
-              const fill=new THREE.PointLight(0x347cff,8,7);fill.position.set(-2,1,-1);scene.add(fill);
+              scene.add(new THREE.HemisphereLight(0xe4f0f4,0x18202a,1.55));
+              const key=new THREE.DirectionalLight(0xffe2cf,2.65);key.position.set(-2.2,3.1,3.8);scene.add(key);
+              const fill=new THREE.DirectionalLight(0xb8d4e4,1.05);fill.position.set(2.4,1.1,3.2);scene.add(fill);
+              const rim=new THREE.PointLight(0x4abbd0,8,7);rim.position.set(1.7,2.2,-1);scene.add(rim);
               const root=new THREE.Group();scene.add(root);
-              let morphs=[],blinkAt=performance.now()+2400,blinkStart=0,speaking=false,loadedModel=false;
+              let morphs=[],blinkAt=performance.now()+2400,blinkStart=0,speaking=false,loadedModel=false,headBone=null,headBase=null,expressionAt=0,smile=0,gazeX=0,gazeY=0;
               function setMorph(names,value){for(const m of morphs){const d=m.morphTargetDictionary||{},v=m.morphTargetInfluences||[];for(const n of names){const i=d[n];if(i!==undefined)v[i]=value;}}}
               window.jodaStatus=v=>{status.textContent=String(v||'JODA').toUpperCase()};
               window.jodaSpeaking=v=>{speaking=!!v};
@@ -4046,7 +4049,8 @@ jobs:
                 model.position.set(-center.x*scale,-center.y*scale-.18,-center.z*scale);
                 const portraitTargetY=(box.min.y+size.y*.90-center.y)*scale-.18;
                 camera.position.set(0,portraitTargetY,Math.max(1.85,Math.min(2.2,size.z*scale*2.15)));camera.lookAt(0,portraitTargetY,0);
-                model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary)morphs.push(o)});
+                model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary)morphs.push(o);if(o.isBone&&/head/i.test(o.name)&&!headBone)headBone=o;});
+                if(headBone)headBase=headBone.rotation.clone();
                 if(!morphs.length){status.textContent='MODEL 3D BEZ MIMIKI';return;}
                 loadedModel=true;status.textContent='JODA • GOTOWA OFFLINE';
               },undefined,e=>fail('BŁĄD POBIERANIA MODELU GLB',e));
@@ -4054,12 +4058,19 @@ jobs:
               function frame(now){
                 requestAnimationFrame(frame);const t=clock.getElapsedTime();
                 if(loadedModel){
-                  root.rotation.y=Math.sin(t*.42)*.045;root.rotation.x=Math.sin(t*.31)*.012;
-                  if(!blinkStart&&now>=blinkAt){blinkStart=now;blinkAt=now+2800+Math.random()*1800;}
-                  let blink=0;if(blinkStart){const q=Math.min(1,(now-blinkStart)/170);blink=Math.sin(q*Math.PI);if(q>=1)blinkStart=0;}
+                  root.rotation.y=Math.sin(t*.31)*.025;root.rotation.x=Math.sin(t*.23)*.008;
+                  if(headBone&&headBase){headBone.rotation.y=headBase.y+Math.sin(t*.34)*.045;headBone.rotation.x=headBase.x+Math.sin(t*.27)*.018;}
+                  if(!blinkStart&&now>=blinkAt){blinkStart=now;blinkAt=now+3100+Math.random()*2600;}
+                  let blink=0;if(blinkStart){const q=Math.min(1,(now-blinkStart)/105);blink=Math.sin(q*Math.PI);if(q>=1)blinkStart=0;}
+                  if(now>=expressionAt){expressionAt=now+2400+Math.random()*3400;smile=Math.random()*.035;gazeX=(Math.random()-.5)*.045;gazeY=(Math.random()-.5)*.025;}
                   setMorph(['eyeBlinkLeft','eyeBlinkRight'],blink);
-                  setMorph(['jawOpen','mouthOpen'],speaking?.10+Math.abs(Math.sin(t*9))*.18:0);
-                  setMorph(['mouthSmileLeft','mouthSmileRight'],speaking?.08:0);
+                  setMorph(['eyeLookInLeft','eyeLookOutRight'],Math.max(0,gazeX));
+                  setMorph(['eyeLookOutLeft','eyeLookInRight'],Math.max(0,-gazeX));
+                  setMorph(['eyeLookUpLeft','eyeLookUpRight'],Math.max(0,-gazeY));
+                  setMorph(['eyeLookDownLeft','eyeLookDownRight'],Math.max(0,gazeY));
+                  setMorph(['jawOpen','mouthOpen'],speaking?.07+Math.abs(Math.sin(t*7.2))*.13:0);
+                  setMorph(['mouthSmileLeft','mouthSmileRight'],speaking?.045:smile);
+                  setMorph(['browInnerUp'],speaking?.025:0);
                 }
                 renderer.render(scene,camera);
               }
