@@ -4824,6 +4824,29 @@ jobs:
               raise SystemExit("Nie znaleziono końca promptu DarekCore")
           core.write_text(c)
 
+          # Teach the local language model to interpret imperfect speech transcripts.
+          ai = src / "DarekLocalAI.kt"
+          ai_text = ai.read_text()
+          safety_sentence = '"Przy pytaniach technicznych jasno oddzielaj fakty od przypuszczeń i nie zgaduj parametrów bezpieczeństwa."
+'
+          asr_sentence = safety_sentence + '    + "Wiadomości mogą pochodzić z rozpoznawania mowy i zawierać błędy Vosk, przekręcone końcówki, homofony lub brak interpunkcji. Odtwórz najbardziej prawdopodobną intencję z kontekstu i zachowaj sens wypowiedzi. Nie wymyślaj brakujących faktów. Jeśli możliwe są dwie istotnie różne interpretacje, zadaj jedno krótkie pytanie. Nie wykonuj działań na telefonie na podstawie domysłu."
+'
+          if "Wiadomości mogą pochodzić z rozpoznawania mowy" not in ai_text:
+              if safety_sentence not in ai_text:
+                  raise SystemExit("Nie znaleziono bezpiecznego miejsca na instrukcję rozumienia transkrypcji")
+              ai_text = ai_text.replace(safety_sentence, asr_sentence, 1)
+              ai.write_text(ai_text)
+
+          # Mark voice-originated text so Qwen can interpret likely ASR mistakes.
+          old_voice = 'val reply = local ?: DarekLocalAI.answer(this, message)'
+          new_voice = 'val reply = local ?: DarekLocalAI.answer(this, "To jest transkrypcja wypowiedzi głosowej z Vosk; może zawierać błędy rozpoznawania. Zinterpretuj ją ostrożnie: " + message)'
+          wake_text = wake.read_text()
+          if old_voice in wake_text:
+              wake_text = wake_text.replace(old_voice, new_voice, 1)
+              wake.write_text(wake_text)
+          elif new_voice not in wake_text:
+              raise SystemExit("Nie znaleziono odpowiedzi głosowej do przekazania kontekstu transkrypcji")
+
           checks = {
               "audio enhancer class": (src / "JodaAudioEnhancer.kt").exists(),
               "enhancer attached to final Vosk recorder": "JodaAudioEnhancer(localRecorder.audioSessionId)" in wake.read_text(),
@@ -4835,7 +4858,9 @@ jobs:
               "phonetic wake variants": '"joga"' in wake.read_text() and '"jota"' in wake.read_text(),
               "natural Polish intent parser": "extractMemoryPayload(message)" in core.read_text(),
               "accent-insensitive normalization": ".replace('ą', 'a')" in core.read_text(),
-              "natural speech prompt": "Nie wymagaj sztywnej formuły polecenia." in core.read_text()
+              "natural speech prompt": "Nie wymagaj sztywnej formuły polecenia." in core.read_text(),
+              "speech transcript context": "To jest transkrypcja wypowiedzi głosowej" in wake.read_text(),
+              "ASR-aware local AI prompt": "rozpoznawania mowy" in (src / "DarekLocalAI.kt").read_text()
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
