@@ -4712,6 +4712,7 @@ jobs:
                             "try { enhancer?.release() } catch (_: Exception) {}\n                      try { recorder?.stop() } catch (_: Exception) {}", 1)
 
           # Quiet speech thresholds and a more natural pause/utterance window.
+          # Idempotent: an earlier workflow step may already have raised one or more limits.
           for old, new in [
               ("if (rms > 180.0)", "if (rms > 85.0)"),
               ("if (rms > 100.0)", "if (rms > 50.0)"),
@@ -4719,9 +4720,10 @@ jobs:
               ("now - commandStarted > 18000", "now - commandStarted > 45000"),
               ("now - lastVoice > 1400", "now - lastVoice > 3000")
           ]:
-              if old not in s:
-                  raise SystemExit("Nie znaleziono progu/limitu audio: " + old)
-              s = s.replace(old, new, 1)
+              if old in s:
+                  s = s.replace(old, new, 1)
+              elif new not in s:
+                  raise SystemExit("Nie znaleziono ani starej, ani docelowej wartości audio: " + old)
           wake.write_text(s)
 
           # More tolerant Polish command routing and memory extraction.
