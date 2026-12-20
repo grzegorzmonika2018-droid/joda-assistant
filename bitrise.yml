@@ -6,7 +6,7 @@ app:
   - JODA_BUILD_FLAVOR: offline-private-ai
 workflows:
   primary:
-    title: JODA Android APK
+    title: JODA — prywatna asystentka offline
     description: Full ordered JODA build migrated from the existing GitHub Actions pipeline.
     steps:
     - script@1:
