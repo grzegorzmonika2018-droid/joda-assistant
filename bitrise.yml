@@ -1,0 +1,20 @@
+format_version: "13"
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
+project_type: android
+app:
+  envs:
+  - JODA_BUILD_FLAVOR: offline-private-ai
+workflows:
+  primary:
+    title: JODA Android APK
+    description: Full ordered JODA build migrated from the existing GitHub Actions pipeline.
+    steps:
+    - script@1:
+        title: Build JODA APK
+        inputs:
+        - content: |
+            bash scripts/bitrise-build.sh
+    - deploy-to-bitrise-io@2: {}
+trigger_map:
+- push_branch: recovery/joda-speechrecognizer
+  workflow: primary
