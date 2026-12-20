@@ -4345,7 +4345,7 @@ jobs:
               private fun clean(s:String)=s.replace(Regex("(?is)<[^>]+>")," ")
                   .replace("&amp;","&").replace("&quot;","\"").replace("&#39;","'")
                   .replace("&lt;","<").replace("&gt;",">").replace("&#x27;","'")
-                  .replace(Regex("\\\\s+")," ").trim()
+                  .replace(Regex("\\s+")," ").trim()
           }
           KOTLIN
 
@@ -4368,8 +4368,9 @@ jobs:
           a_path.write_text(a.replace(old,new,1))
           w_path=src/"WakeWordService.kt"; w=w_path.read_text()
           old="val native = local ?: JodaNativeEngine(this).respond(message)"
-                          val web = JodaWebSearch.handle(this, message)
-                          val native = web ?: local ?: JodaNativeEngine(this).respond(message)
+          new="""val jodaPhoneActionResult = DarekPhoneActions.handle(this, message)
+                          val jodaWebSearchResult = if (jodaPhoneActionResult == null) JodaWebSearch.handle(this, message) else null
+                          val native = jodaPhoneActionResult ?: jodaWebSearchResult ?: local ?: JodaNativeEngine(this).respond(message)"""
           if old not in w: raise SystemExit("Brak punktu routingu w WakeWordService")
           w_path.write_text(w.replace(old,new,1))
           print("Internet and phone action router connected to text and voice.")
