@@ -4928,7 +4928,7 @@ jobs:
           done
           if (( ${#missing[@]} > 0 )); then
             echo "::warning::Brak kompletu prywatnego podpisu. Kompiluję wyłącznie artefakt CI — NIE DO INSTALACJI ani aktualizacji."
-            printf 'Brakujące ustawienia: %s\\n' "${missing[*]}"
+            printf 'Brakujące ustawienia: %s\n' "${missing[*]}"
             {
               echo "JODA_PERSISTENT_SIGNING=false"
               echo "JODA_ARTIFACT_NAME=JODA-CI-TEST-ONLY-NOT-FOR-INSTALL"
@@ -4970,16 +4970,16 @@ jobs:
           marker = "    buildTypes {"
           if marker in s:
               import re
-              pattern = r'buildTypes\\s*\\{.*?\\n    \\}'
+              pattern = r'buildTypes\s*\{.*?\n    \}'
               m = re.search(pattern, s, re.S)
               if not m:
                   raise SystemExit("Nie można bezpiecznie znaleźć buildTypes.")
               block = m.group(0)
               if 'signingConfig = signingConfigs.getByName("jodaRelease")' not in block:
-                  block = block.replace('getByName("debug") {', 'getByName("debug") {\\n            signingConfig = signingConfigs.getByName("jodaRelease")', 1)
+                  block = block.replace('getByName("debug") {', 'getByName("debug") {\n            signingConfig = signingConfigs.getByName("jodaRelease")', 1)
                   s = s[:m.start()] + block + s[m.end():]
           else:
-              s += '\\n    buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("jodaRelease") } }\\n'
+              s += '\n    buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("jodaRelease") } }\n'
           p.write_text(s)
           print("Stały prywatny podpis JODY jest skonfigurowany.")
           PY
