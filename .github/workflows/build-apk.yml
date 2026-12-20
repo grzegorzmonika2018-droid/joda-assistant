@@ -4615,6 +4615,252 @@ jobs:
           print("OpenAI online route added to typed and voice conversations; API key encrypted with Android Keystore; offline fallback retained.")
           PY
 
+      - name: Improve quiet speech pickup and natural Polish command understanding
+        run: |
+          set -euo pipefail
+          SRC="$PROJECT_DIR/app/src/main/java/pl/joda/assistant"
+          cat > "$SRC/JodaAudioEnhancer.kt" <<'KOTLIN'
+          package pl.joda.assistant
+
+          import android.media.audiofx.AutomaticGainControl
+          import android.media.audiofx.NoiseSuppressor
+          import kotlin.math.sqrt
+
+          /**
+           * Gentle voice enhancement for quiet speech.
+           * Uses Android's microphone AGC/noise suppression when available and
+           * a bounded software leveler as a fallback. It never stores audio.
+           */
+          class JodaAudioEnhancer(sessionId: Int) {
+              private val agc = try {
+                  if (AutomaticGainControl.isAvailable()) AutomaticGainControl.create(sessionId)?.apply { enabled = true }
+                  else null
+              } catch (_: Exception) { null }
+
+              private val noiseSuppressor = try {
+                  if (NoiseSuppressor.isAvailable()) NoiseSuppressor.create(sessionId)?.apply { enabled = true }
+                  else null
+              } catch (_: Exception) { null }
+
+              private val maxGain = if (agc?.enabled == true) 2.0f else 4.5f
+              private var gain = 1.0f
+
+              fun process(samples: ShortArray, count: Int) {
+                  if (count <= 0) return
+                  val frameSize = 320 // 20 ms at 16 kHz
+                  var start = 0
+                  while (start < count) {
+                      val end = minOf(start + frameSize, count)
+                      var energy = 0.0
+                      for (i in start until end) {
+                          val value = samples[i].toDouble()
+                          energy += value * value
+                      }
+                      val rms = sqrt(energy / (end - start)).toFloat()
+                      val wanted = (1050.0f / maxOf(rms, 75.0f)).coerceIn(0.65f, maxGain)
+                      val smoothing = if (wanted > gain) 0.32f else 0.10f
+                      gain += (wanted - gain) * smoothing
+                      for (i in start until end) {
+                          samples[i] = (samples[i].toFloat() * gain)
+                              .toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                      }
+                      start = end
+                  }
+              }
+
+              fun release() {
+                  try { agc?.release() } catch (_: Exception) {}
+                  try { noiseSuppressor?.release() } catch (_: Exception) {}
+              }
+          }
+          KOTLIN
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          src = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          wake = src / "WakeWordService.kt"
+          s = wake.read_text()
+
+          # Add bounded microphone enhancement to the always-listening wake-word stream.
+          old = """                      var recognizer: Recognizer? = null
+                      try {
+                          val activeModel = model ?: throw IllegalStateException("Model mowy nie jest gotowy")"""
+          new = """                      var recognizer: Recognizer? = null
+                      var enhancer: JodaAudioEnhancer? = null
+                      try {
+                          val activeModel = model ?: throw IllegalStateException("Model mowy nie jest gotowy")"""
+          if old not in s: raise SystemExit("Nie znaleziono pętli nasłuchiwania hasła")
+          s = s.replace(old, new, 1)
+          old = """                          val recorder = createRecorder()
+                          audioRecord = recorder
+                          updateNotification("Czekam na hasło „Joda” — tryb lokalny")"""
+          new = """                          val recorder = createRecorder()
+                          audioRecord = recorder
+                          enhancer = JodaAudioEnhancer(recorder.audioSessionId)
+                          updateNotification("Czekam na hasło „Joda” — tryb lokalny")"""
+          if old not in s: raise SystemExit("Nie znaleziono uruchomienia mikrofonu wake-word")
+          s = s.replace(old, new, 1)
+          old = """                              if (count > 0) {
+                                  if (activeRecognizer.acceptWaveForm(buffer, count)) {"""
+          new = """                              if (count > 0) {
+                                  enhancer?.process(buffer, count)
+                                  if (activeRecognizer.acceptWaveForm(buffer, count)) {"""
+          if old not in s: raise SystemExit("Nie znaleziono wejścia audio wake-word")
+          s = s.replace(old, new, 1)
+          old = """                      } finally {
+                          try { recognizer?.close() } catch (_: Exception) {}"""
+          new = """                      } finally {
+                          try { enhancer?.release() } catch (_: Exception) {}
+                          try { recognizer?.close() } catch (_: Exception) {}"""
+          if old not in s: raise SystemExit("Nie znaleziono sprzątania wake-word")
+          s = s.replace(old, new, 1)
+
+          # Apply the same enhancement to the actual spoken command, not only the wake phrase.
+          old = """                      var commandRecognizer: Recognizer? = null
+                      var recorder: AudioRecord? = null
+                      try {"""
+          new = """                      var commandRecognizer: Recognizer? = null
+                      var recorder: AudioRecord? = null
+                      var enhancer: JodaAudioEnhancer? = null
+                      try {"""
+          if old not in s: raise SystemExit("Nie znaleziono nasłuchiwania polecenia")
+          s = s.replace(old, new, 1)
+          old = """                          recorder = createRecorder()
+                          audioRecord = recorder
+                          val buffer = ShortArray(2048)"""
+          new = """                          recorder = createRecorder()
+                          audioRecord = recorder
+                          enhancer = JodaAudioEnhancer(recorder.audioSessionId)
+                          val buffer = ShortArray(2048)"""
+          if old not in s: raise SystemExit("Nie znaleziono startu mikrofonu polecenia")
+          s = s.replace(old, new, 1)
+          old = """                              val n = recorder.read(buffer, 0, buffer.size)
+                              if (n <= 0) continue
+                              var energy = 0.0"""
+          new = """                              val n = recorder.read(buffer, 0, buffer.size)
+                              if (n <= 0) continue
+                              enhancer?.process(buffer, n)
+                              var energy = 0.0"""
+          if old not in s: raise SystemExit("Nie znaleziono odczytu audio polecenia")
+          s = s.replace(old, new, 1)
+          s = s.replace("if (rms > 140.0)", "if (rms > 75.0)", 1)
+          s = s.replace("SystemClock.elapsedRealtime() - startedAt < 45000", "SystemClock.elapsedRealtime() - startedAt < 60000", 1)
+          s = s.replace("now - lastVoiceAt > 3000", "now - lastVoiceAt > 4200", 1)
+          old = """                      } finally {
+                          try { recorder?.stop() } catch (_: Exception) {}"""
+          new = """                      } finally {
+                          try { enhancer?.release() } catch (_: Exception) {}
+                          try { recorder?.stop() } catch (_: Exception) {}"""
+          if old not in s: raise SystemExit("Nie znaleziono sprzątania polecenia")
+          s = s.replace(old, new, 1)
+
+          # Accept common Polish ASR spellings of the wake word while keeping whole-token matching.
+          s = s.replace(
+              'return words.any { it == "joda" || it == "yoda" || it == "darek" }',
+              'return words.any { it in setOf("joda", "yoda", "jodo", "jota", "ioda", "joga", "darek") }',
+              1
+          )
+          s = s.replace(
+              'private const val WAKE_WORD_GRAMMAR = """["joda", "yoda", "hej joda", "halo joda", "darek", "hej darek", "[unk]"]"""',
+              'private const val WAKE_WORD_GRAMMAR = """["joda", "yoda", "jodo", "jota", "ioda", "joga", "hej joda", "halo joda", "hej jodo", "darek", "hej darek", "[unk]"]"""',
+              1
+          )
+          wake.write_text(s)
+
+          # Improve intent recognition for natural Polish phrasing and ASR transcription variants.
+          core = src / "DarekCore.kt"
+          c = core.read_text()
+          start = c.index("              fun detectIntent(message: String): Intent {")
+          end = c.index("              /** Returns a local response", start)
+          detect = """              fun detectIntent(message: String): Intent {
+                  val q = normalize(message)
+                  return when {
+                      listOf("zapamietaj", "pamietaj", "zapisz", "zanotuj", "dodaj do pamieci",
+                          "nie zapomnij").any { q.startsWith(it) } -> Intent.REMEMBER
+                      listOf("co pamietasz", "pokaz pamiec", "przypomnij mi", "czy pamietasz",
+                          "co ustalilismy", "o czym rozmawialismy", "co mowilem").any { q.contains(it) } -> Intent.RECALL
+                      listOf("wyczysc pamiec", "usun pamiec", "skasuj pamiec").any { q.contains(it) } -> Intent.CLEAR_MEMORY
+                      q.startsWith("jaka pogoda") || q.startsWith("pogoda") ||
+                          q.contains("czy bedzie padac") || q.contains("czy pada") -> Intent.WEATHER
+                      listOf("wyszukaj", "znajdz w internecie", "poszukaj", "sprawdz w internecie",
+                          "sprawdz aktualne", "co nowego").any { q.startsWith(it) } -> Intent.WEB_SEARCH
+                      q.startsWith("otworz ") || q.startsWith("uruchom ") ||
+                          q.startsWith("wlacz aplikacje ") -> Intent.OPEN_APP
+                      else -> Intent.GENERAL_CHAT
+                  }
+              }
+
+          """
+          c = c[:start] + detect + c[end:]
+
+          old = """                          val value = message.substringAfter(' ').trim()
+                              .removePrefix("że ").removePrefix("ze ").trim()"""
+          new = """                          val value = extractMemoryPayload(message)"""
+          if old not in c: raise SystemExit("Nie znaleziono wydobywania treści zapamiętywanej")
+          c = c.replace(old, new, 1)
+
+          marker = "              private fun readMemory(): List<MemoryItem> {"
+          helper = """              private fun extractMemoryPayload(message: String): String {
+                  val prefixes = listOf("zapisz w pamięci", "zapisz w pamieci", "dodaj do pamięci",
+                      "dodaj do pamieci", "zapamiętaj", "zapamietaj", "pamiętaj", "pamietaj",
+                      "nie zapomnij", "zanotuj", "zapisz")
+                  val normalized = normalize(message)
+                  val prefix = prefixes.firstOrNull { normalized.startsWith(normalize(it)) }
+                  var value = if (prefix != null) message.drop(prefix.length) else message.substringAfter(' ', "")
+                  value = value.trim().trimStart(',', ':', ';', '-', ' ')
+                  value = value.replace(Regex("^(że|ze)\\\\s+", RegexOption.IGNORE_CASE), "").trim()
+                  return value
+              }
+
+          """
+          if marker not in c: raise SystemExit("Nie znaleziono miejsca na parser pamięci")
+          c = c.replace(marker, helper + marker, 1)
+
+          old = """              private fun normalize(value: String): String =
+                  value.lowercase(Locale.ROOT).replace(Regex("\\\\s+"), " ").trim()"""
+          new = """              private fun normalize(value: String): String =
+                  value.lowercase(Locale("pl", "PL"))
+                      .replace('ą', 'a').replace('ć', 'c').replace('ę', 'e')
+                      .replace('ł', 'l').replace('ń', 'n').replace('ó', 'o')
+                      .replace('ś', 's').replace('ź', 'z').replace('ż', 'z')
+                      .replace(Regex("[^a-z0-9 ]"), " ")
+                      .replace(Regex("\\\\s+"), " ").trim()"""
+          if old not in c: raise SystemExit("Nie znaleziono normalizacji języka polskiego")
+          c = c.replace(old, new, 1)
+
+          # Give both online and local models explicit instructions for imperfect voice transcripts.
+          prompt_marker = """                  Nie obiecuj nieograniczonego dostępu do telefonu; korzystaj wyłącznie z nadanych uprawnień."""
+          prompt_extra = prompt_marker + """
+                  Rozumiej polecenia wypowiadane naturalnie, potocznie i nieidealnie: użytkownik może
+                  robić pauzy, pomijać końcówki, używać skrótów lub mieć błędy transkrypcji.
+                  Nie wymagaj sztywnej formuły polecenia. Odtwórz najbardziej prawdopodobną intencję
+                  z kontekstu rozmowy; jeśli brakuje ważnego szczegółu, zadaj jedno krótkie pytanie.
+                  Rozróżniaj prośbę o informację od polecenia wykonania działania. Nie twierdź,
+                  że wykonałeś działanie na telefonie, jeśli odpowiedni mechanizm go nie potwierdził."""
+          if prompt_marker not in c: raise SystemExit("Nie znaleziono końca promptu asystenta")
+          c = c.replace(prompt_marker, prompt_extra, 1)
+          core.write_text(c)
+
+          # Confirm all generated-source changes before Gradle is invoked.
+          checks = {
+              "audio enhancer class": (src / "JodaAudioEnhancer.kt").exists(),
+              "wake-word enhancement": "enhancer?.process(buffer, count)" in wake.read_text(),
+              "command enhancement": "enhancer?.process(buffer, n)" in wake.read_text(),
+              "lower VAD threshold": "rms > 75.0" in wake.read_text(),
+              "longer command window": "< 60000" in wake.read_text(),
+              "phonetic wake variants": '"jodo"' in wake.read_text() and '"jota"' in wake.read_text(),
+              "natural Polish intent parser": "extractMemoryPayload(message)" in core.read_text(),
+              "accent-insensitive normalization": ".replace('ą', 'a')" in core.read_text(),
+              "voice transcript guidance": "Nie wymagaj sztywnej formuły polecenia." in core.read_text(),
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola zmian obsługi mowy nie przeszła.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
