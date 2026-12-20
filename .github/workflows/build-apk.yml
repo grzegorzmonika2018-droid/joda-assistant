@@ -3934,10 +3934,9 @@ jobs:
             AVATAR_FILE="joda-wife.glb"
             echo "Using custom JODA avatar from avatar/joda-wife.glb"
           else
-            curl -L --fail --retry 3 "https://cdn.jsdelivr.net/gh/927tanmay/react-ai-voice-avatar@avatars-v2/assets/avatars/ananya.glb" -o "$ASSET_DIR/ananya.glb"
-            curl -L --fail --retry 3 "https://raw.githubusercontent.com/927tanmay/react-ai-voice-avatar/main/assets/avatars/LICENSE.md" -o "$ASSET_DIR/AVATAR-LICENSE.txt"
-            AVATAR_FILE="ananya.glb"
-            echo "Custom JODA GLB or licence not present; using fallback avatar for this build."
+            # Never substitute another person's face for the approved JODA likeness.
+            AVATAR_FILE=""
+            echo "No approved wife-specific GLB is available; leaving the identity renderer without a human fallback."
           fi
           echo "AVATAR_FILE=$AVATAR_FILE" >> "$GITHUB_ENV"
           # Bundle Three.js and GLTFLoader locally: the face renderer must work without internet.
@@ -3983,25 +3982,29 @@ jobs:
           python3 - <<'PY'
           import json, struct, os
           from pathlib import Path
-          p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda"/os.environ.get("AVATAR_FILE","ananya.glb")
-          data=p.read_bytes()
-          if data[:4] != b"glTF": raise SystemExit("Avatar is not a binary glTF file")
-          version,length=struct.unpack_from("<II",data,4)
-          if version != 2 or length != len(data): raise SystemExit("Invalid GLB header")
-          chunk_len,chunk_type=struct.unpack_from("<II",data,12)
-          if chunk_type != 0x4E4F534A: raise SystemExit("GLB JSON chunk missing")
-          doc=json.loads(data[20:20+chunk_len].decode("utf-8"))
-          names=set()
-          for mesh in doc.get("meshes",[]):
-              for target in mesh.get("extras",{}).get("targetNames",[]): names.add(target)
-          for node in doc.get("nodes",[]):
-              for target in node.get("extras",{}).get("targetNames",[]): names.add(target)
-          if not names:
-              raise SystemExit("Avatar GLB has no declared facial morph-target names; refusing a static face build")
-          required={"eyeBlinkLeft","eyeBlinkRight","jawOpen"}
-          missing=required-names
-          if missing: raise SystemExit("Avatar missing required facial targets: "+", ".join(sorted(missing)))
-          print("3D avatar verified; facial targets:", ", ".join(sorted(names)[:20]))
+          avatar_file=os.environ.get("AVATAR_FILE","")
+          if not avatar_file:
+              print("No human avatar bundled: waiting for the approved JODA likeness; no stock face will be substituted.")
+          else:
+              p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda"/avatar_file
+              data=p.read_bytes()
+              if data[:4] != b"glTF": raise SystemExit("Avatar is not a binary glTF file")
+              version,length=struct.unpack_from("<II",data,4)
+              if version != 2 or length != len(data): raise SystemExit("Invalid GLB header")
+              chunk_len,chunk_type=struct.unpack_from("<II",data,12)
+              if chunk_type != 0x4E4F534A: raise SystemExit("GLB JSON chunk missing")
+              doc=json.loads(data[20:20+chunk_len].decode("utf-8"))
+              names=set()
+              for mesh in doc.get("meshes",[]):
+                  for target in mesh.get("extras",{}).get("targetNames",[]): names.add(target)
+              for node in doc.get("nodes",[]):
+                  for target in node.get("extras",{}).get("targetNames",[]): names.add(target)
+              if not names:
+                  raise SystemExit("Avatar GLB has no declared facial morph-target names; refusing a static face build")
+              required={"eyeBlinkLeft","eyeBlinkRight","jawOpen"}
+              missing=required-names
+              if missing: raise SystemExit("Avatar missing required facial targets: "+", ".join(sorted(missing)))
+              print("3D avatar verified; facial targets:", ", ".join(sorted(names)[:20]))
           PY
           cat > "$ASSET_DIR/index.html" <<'HTML'
           <!doctype html>
@@ -4054,7 +4057,9 @@ jobs:
               window.jodaStatus=v=>{status.textContent=String(v||'JODA').toUpperCase()};
               window.jodaSpeaking=v=>{speaking=!!v};
               status.textContent='JODA • ŁADOWANIE TWARZY';
-              new GLTFLoader().load('./'+(document.documentElement.dataset.avatar||'ananya.glb'),g=>{
+              const avatarFile=document.documentElement.dataset.avatar||'';
+              if(!avatarFile){status.textContent='JODA • OCZEKUJE NA WŁASNY MODEL TWARZY';}
+              else new GLTFLoader().load('./'+avatarFile,g=>{
                 const model=g.scene;root.add(model);
                 const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
                 const scale=2.25/Math.max(size.y,.01);model.scale.setScalar(scale);
@@ -4696,6 +4701,7 @@ jobs:
               "brak zewnętrznego API OpenAI": b"api.openai.com" not in dex,
               "brak klienta JodaOnlineAI": b"JodaOnlineAI" not in dex,
               "lokalny model Qwen3 bez API": b"Qwen3-1.7B" in dex,
+              "brak obcego modelu twarzy Ananya": b"ananya.glb" not in b"".join(z.read(n) for n in z.namelist() if n.startswith("assets/")),
           }
           for label, ok in checks.items():
               print(("OK   " if ok else "FAIL ") + label)
