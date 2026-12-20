@@ -3983,7 +3983,7 @@ jobs:
           python3 - <<'PY'
           import json, struct, os
           from pathlib import Path
-          p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda/"+os.environ.get("AVATAR_FILE","ananya.glb")
+          p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda"/os.environ.get("AVATAR_FILE","ananya.glb")
           data=p.read_bytes()
           if data[:4] != b"glTF": raise SystemExit("Avatar is not a binary glTF file")
           version,length=struct.unpack_from("<II",data,4)
