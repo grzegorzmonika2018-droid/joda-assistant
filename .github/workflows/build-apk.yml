@@ -3919,7 +3919,9 @@ jobs:
                   window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                   window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
                       android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                  setContentView(jodaFace)""", 1)
+                  visual.removeAllViews()
+                  visual.addView(jodaFace, android.widget.FrameLayout.LayoutParams(dp(280), dp(280), Gravity.CENTER))
+                  setContentView(outer)""", 1)
           if "setContentView(jodaFace)" not in s:
               raise SystemExit("Ekran JODA nie został podłączony.")
           p.write_text(s)
@@ -4062,7 +4064,7 @@ jobs:
               const GLTFLoader=Joda3D.GLTFLoader;
               const scene=new THREE.Scene();scene.background=null;
               const camera=new THREE.PerspectiveCamera(28,innerWidth/innerHeight,.1,100);
-              camera.position.set(0,1.52,3.8);
+              camera.position.set(0,0,3.8);camera.lookAt(0,0,0);
               let renderer;
               try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,premultipliedAlpha:false,powerPreference:'high-performance'}); }
               catch(error){fail('WEBGL NIEDOSTĘPNY',error);return;}
@@ -4956,6 +4958,26 @@ jobs:
               print(("PASS " if ok else "FAIL ") + label)
           if not all(checks.values()):
               raise SystemExit("Kontrola zmian obsługi mowy nie przeszła.")
+          PY
+
+      - name: Verify final JODA screen wiring and 3D camera
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root=Path(os.environ["PROJECT_DIR"])
+          main=(root/"app/src/main/java/pl/joda/assistant/MainActivity.kt").read_text()
+          html=(root/"app/src/main/assets/joda/index.html").read_text()
+          checks={
+              "pełny ekran rozmowy pozostaje głównym widokiem": "setContentView(outer)" in main,
+              "widok JODY jest osadzony w sekcji wizualnej": "visual.addView(jodaFace" in main,
+              "brak późniejszego zastąpienia aplikacji samą twarzą": "setContentView(jodaFace)" not in main,
+              "kamera awaryjnego rdzenia patrzy na środek": "camera.position.set(0,0,3.8);camera.lookAt(0,0,0);" in html,
+              "awaryjny rdzeń ma widoczny element": 'id="fallback-core"' in html,
+          }
+          for label,ok in checks.items(): print(("PASS " if ok else "FAIL ")+label)
+          if not all(checks.values()): raise SystemExit("Końcowa kontrola ekranu JODY nie przeszła.")
           PY
 
       - name: Configure fresh-install JODA APK signing
