@@ -4827,10 +4827,8 @@ jobs:
           # Teach the local language model to interpret imperfect speech transcripts.
           ai = src / "DarekLocalAI.kt"
           ai_text = ai.read_text()
-          safety_sentence = '"Przy pytaniach technicznych jasno oddzielaj fakty od przypuszczeń i nie zgaduj parametrów bezpieczeństwa."
-'
-          asr_sentence = safety_sentence + '    + "Wiadomości mogą pochodzić z rozpoznawania mowy i zawierać błędy Vosk, przekręcone końcówki, homofony lub brak interpunkcji. Odtwórz najbardziej prawdopodobną intencję z kontekstu i zachowaj sens wypowiedzi. Nie wymyślaj brakujących faktów. Jeśli możliwe są dwie istotnie różne interpretacje, zadaj jedno krótkie pytanie. Nie wykonuj działań na telefonie na podstawie domysłu."
-'
+          safety_sentence = '"Przy pytaniach technicznych jasno oddzielaj fakty od przypuszczeń i nie zgaduj parametrów bezpieczeństwa."'
+          asr_sentence = safety_sentence + '\n    + "Wiadomości mogą pochodzić z rozpoznawania mowy i zawierać błędy Vosk, przekręcone końcówki, homofony lub brak interpunkcji. Odtwórz najbardziej prawdopodobną intencję z kontekstu i zachowaj sens wypowiedzi. Nie wymyślaj brakujących faktów. Jeśli możliwe są dwie istotnie różne interpretacje, zadaj jedno krótkie pytanie. Nie wykonuj działań na telefonie na podstawie domysłu."\n'
           if "Wiadomości mogą pochodzić z rozpoznawania mowy" not in ai_text:
               if safety_sentence not in ai_text:
                   raise SystemExit("Nie znaleziono bezpiecznego miejsca na instrukcję rozumienia transkrypcji")
