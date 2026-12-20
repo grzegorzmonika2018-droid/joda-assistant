@@ -4683,80 +4683,50 @@ jobs:
           wake = src / "WakeWordService.kt"
           s = wake.read_text()
 
-          # Add bounded microphone enhancement to the always-listening wake-word stream.
-          old = """                      var recognizer: Recognizer? = null
-                      try {
-                          val activeModel = model ?: throw IllegalStateException("Model mowy nie jest gotowy")"""
-          new = """                      var recognizer: Recognizer? = null
-                      var enhancer: JodaAudioEnhancer? = null
-                      try {
-                          val activeModel = model ?: throw IllegalStateException("Model mowy nie jest gotowy")"""
-          if old not in s: raise SystemExit("Nie znaleziono pętli nasłuchiwania hasła")
-          s = s.replace(old, new, 1)
-          old = """                          val recorder = createRecorder()
-                          audioRecord = recorder
-                          updateNotification("Czekam na hasło „Joda” — tryb lokalny")"""
-          new = """                          val recorder = createRecorder()
-                          audioRecord = recorder
-                          enhancer = JodaAudioEnhancer(recorder.audioSessionId)
-                          updateNotification("Czekam na hasło „Joda” — tryb lokalny")"""
-          if old not in s: raise SystemExit("Nie znaleziono uruchomienia mikrofonu wake-word")
-          s = s.replace(old, new, 1)
-          old = """                              if (count > 0) {
-                                  if (activeRecognizer.acceptWaveForm(buffer, count)) {"""
-          new = """                              if (count > 0) {
-                                  enhancer?.process(buffer, count)
-                                  if (activeRecognizer.acceptWaveForm(buffer, count)) {"""
-          if old not in s: raise SystemExit("Nie znaleziono wejścia audio wake-word")
-          s = s.replace(old, new, 1)
-          old = """                      } finally {
-                          try { recognizer?.close() } catch (_: Exception) {}"""
-          new = """                      } finally {
-                          try { enhancer?.release() } catch (_: Exception) {}
-                          try { recognizer?.close() } catch (_: Exception) {}"""
-          if old not in s: raise SystemExit("Nie znaleziono sprzątania wake-word")
-          s = s.replace(old, new, 1)
+          # Apply audio enhancement by line anchors; tolerate source indentation changes.
+          import re
+          wake = src / "WakeWordService.kt"
+          s = wake.read_text()
 
-          # Apply the same enhancement to the actual spoken command, not only the wake phrase.
-          old = """                      var commandRecognizer: Recognizer? = null
-                      var recorder: AudioRecord? = null
-                      try {"""
-          new = """                      var commandRecognizer: Recognizer? = null
-                      var recorder: AudioRecord? = null
-                      var enhancer: JodaAudioEnhancer? = null
-                      try {"""
-          if old not in s: raise SystemExit("Nie znaleziono nasłuchiwania polecenia")
-          s = s.replace(old, new, 1)
-          old = """                          recorder = createRecorder()
-                          audioRecord = recorder
-                          val buffer = ShortArray(2048)"""
-          new = """                          recorder = createRecorder()
-                          audioRecord = recorder
-                          enhancer = JodaAudioEnhancer(recorder.audioSessionId)
-                          val buffer = ShortArray(2048)"""
-          if old not in s: raise SystemExit("Nie znaleziono startu mikrofonu polecenia")
-          s = s.replace(old, new, 1)
-          old = """                              val n = recorder.read(buffer, 0, buffer.size)
-                              if (n <= 0) continue
-                              var energy = 0.0"""
-          new = """                              val n = recorder.read(buffer, 0, buffer.size)
-                              if (n <= 0) continue
-                              enhancer?.process(buffer, n)
-                              var energy = 0.0"""
-          if old not in s: raise SystemExit("Nie znaleziono odczytu audio polecenia")
-          s = s.replace(old, new, 1)
+          def add_after(pattern, insertion, count=1):
+              global s
+              s2, n = re.subn(pattern, lambda m: m.group(0) + "\n" + insertion(m) if callable(insertion) else m.group(0) + "\n" + insertion, s, count=count, flags=re.MULTILINE)
+              if n != count: raise SystemExit("Nie znaleziono kotwicy audio: " + pattern)
+              s = s2
+
+          # Always-on wake-word microphone.
+          add_after(r"^(\s*)var recognizer: Recognizer\? = null$",
+                    lambda m: m.group(1) + "var enhancer: JodaAudioEnhancer? = null")
+          add_after(r"^(\s*)audioRecord = recorder$",
+                    lambda m: m.group(1) + "enhancer = JodaAudioEnhancer(recorder.audioSessionId)")
+          add_after(r"^(\s*)val count = recorder.read\(buffer, 0, buffer.size\)$",
+                    lambda m: m.group(1) + "if (count > 0) enhancer?.process(buffer, count)")
+          add_after(r"^(\s*)try \{ recognizer\?\.close\(\) \} catch \(_:\s*Exception\) \{\}$",
+                    lambda m: m.group(1) + "try { enhancer?.release() } catch (_: Exception) {}")
+
+          # Spoken command microphone.
+          add_after(r"^(\s*)var commandRecognizer: Recognizer\? = null$",
+                    lambda m: m.group(1) + "var enhancer: JodaAudioEnhancer? = null")
+          # Use the second audioRecord assignment (the first belongs to wake-word).
+          matches = list(re.finditer(r"(?m)^(\s*)audioRecord = recorder$", s))
+          if len(matches) < 2: raise SystemExit("Nie znaleziono przypisania mikrofonu polecenia")
+          m = matches[1]
+          line = m.group(0)
+          s = s[:m.end()] + "\n" + m.group(1) + "enhancer = JodaAudioEnhancer(recorder!!.audioSessionId)" + s[m.end():]
+          add_after(r"^(\s*)val n = recorder.read\(buffer, 0, buffer.size\)$",
+                    lambda m: m.group(1) + "enhancer?.process(buffer, n)")
+          if "if (rms > 140.0)" not in s: raise SystemExit("Nie znaleziono progu głośności polecenia")
           s = s.replace("if (rms > 140.0)", "if (rms > 75.0)", 1)
-          s = s.replace("SystemClock.elapsedRealtime() - startedAt < 45000", "SystemClock.elapsedRealtime() - startedAt < 60000", 1)
+          if "SystemClock.elapsedRealtime() - startedAt < 45000" not in s:
+              raise SystemExit("Nie znaleziono limitu czasu polecenia")
+          s = s.replace("SystemClock.elapsedRealtime() - startedAt < 45000",
+                        "SystemClock.elapsedRealtime() - startedAt < 60000", 1)
+          if "now - lastVoiceAt > 3000" not in s: raise SystemExit("Nie znaleziono limitu ciszy")
           s = s.replace("now - lastVoiceAt > 3000", "now - lastVoiceAt > 4200", 1)
-          old = """                      } finally {
-                          try { recorder?.stop() } catch (_: Exception) {}"""
-          new = """                      } finally {
-                          try { enhancer?.release() } catch (_: Exception) {}
-                          try { recorder?.stop() } catch (_: Exception) {}"""
-          if old not in s: raise SystemExit("Nie znaleziono sprzątania polecenia")
-          s = s.replace(old, new, 1)
+          add_after(r"^(\s*)try \{ recorder\?\.stop\(\) \} catch \(_:\s*Exception\) \{\}$",
+                    lambda m: m.group(1) + "try { enhancer?.release() } catch (_: Exception) {}")
 
-          # Accept common Polish ASR spellings of the wake word while keeping whole-token matching.
+          # Accept common Polish ASR spellings of the wake word.
           s = s.replace(
               'return words.any { it == "joda" || it == "yoda" || it == "darek" }',
               'return words.any { it in setOf("joda", "yoda", "jodo", "jota", "ioda", "joga", "darek") }',
