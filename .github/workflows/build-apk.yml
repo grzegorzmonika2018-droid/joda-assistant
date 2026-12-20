@@ -4265,6 +4265,129 @@ jobs:
           print("Dodano prywatny ekran diagnostyczny, uruchamiany długim przytrzymaniem twarzy.")
           PY
 
+
+      - name: Give JODA controlled internet search and expanded phone actions
+        run: |
+          set -euo pipefail
+          SRC="$PROJECT_DIR/app/src/main/java/pl/joda/assistant"
+          cat > "$SRC/JodaWebSearch.kt" <<'KOTLIN'
+          package pl.joda.assistant
+          import android.content.Context
+          import android.content.Intent
+          import android.net.Uri
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import java.net.URLEncoder
+          import java.util.Locale
+
+          object JodaWebSearch {
+              private fun norm(s:String)=s.lowercase(Locale("pl","PL"))
+                  .replace('ą','a').replace('ć','c').replace('ę','e').replace('ł','l')
+                  .replace('ń','n').replace('ó','o').replace('ś','s').replace('ź','z').replace('ż','z')
+                  .replace(Regex("\\\\s+")," ").trim()
+
+              fun handle(ctx:Context, raw:String):String? {
+                  val q=norm(raw)
+                  if(q=="otworz internet" || q=="otworz przegladarke" || q=="uruchom internet") {
+                      ctx.startActivity(Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                      return "Otwieram przeglądarkę internetową."
+                  }
+                  if(q.startsWith("otworz strone ") || q.startsWith("wejdz na strone ")) {
+                      val address=raw.substringAfter(" ").substringAfter(" ").trim()
+                      if(address.isBlank()) return "Podaj adres strony."
+                      val full=if(address.startsWith("http://")||address.startsWith("https://")) address else "https://"+address
+                      val uri=Uri.parse(full)
+                      if(uri.scheme !in listOf("http","https") || uri.host.isNullOrBlank()) return "Adres strony jest nieprawidłowy."
+                      ctx.startActivity(Intent(Intent.ACTION_VIEW,uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                      return "Otwieram stronę "+full
+                  }
+                  val prefixes=listOf("wyszukaj w internecie ","znajdz w internecie ","znajdź w internecie ",
+                      "sprawdz w internecie ","sprawdź w internecie ","wyszukaj ","znajdz ","znajdź ")
+                  val prefix=prefixes.firstOrNull{q.startsWith(it)}
+                  var query=prefix?.let{raw.substring(it.length).trim()}
+                  if(q.startsWith("jaka pogoda") || q.startsWith("pogoda ")) {
+                      val place=raw.substringAfter("pogoda","").trim()
+                      if(place.isBlank()) return "Dla jakiej miejscowości mam sprawdzić pogodę?"
+                      query="aktualna pogoda "+place+" prognoza"
+                  }
+                  if(query.isNullOrBlank()) return null
+                  return search(query)
+              }
+
+              private fun search(query:String):String {
+                  var c:HttpURLConnection?=null
+                  return try {
+                      c=(URL("https://html.duckduckgo.com/html/?q="+URLEncoder.encode(query,"UTF-8")).openConnection() as HttpURLConnection).apply {
+                          connectTimeout=8000; readTimeout=10000; instanceFollowRedirects=true
+                          setRequestProperty("User-Agent","Mozilla/5.0 (Linux; Android 17) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36")
+                          setRequestProperty("Accept-Language","pl-PL,pl;q=0.9")
+                      }
+                      val code=c.responseCode
+                      if(code !in 200..299) return "Wyszukiwarka zwróciła błąd HTTP "+code
+                      val html=c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText().take(1500000)}
+                      val linkRe=Regex("(?is)<a[^>]*class=[\\"'][^\\"']*result__a[^\\"']*[\\"'][^>]*href=[\\"']([^\\"']+)[\\"'][^>]*>(.*?)</a>")
+                      val snipRe=Regex("(?is)<(?:a|div)[^>]*class=[\\"'][^\\"']*result__snippet[^\\"']*[\\"'][^>]*>(.*?)</(?:a|div)>")
+                      val snippets=snipRe.findAll(html).map{clean(it.groupValues[1])}.toList()
+                      val results=linkRe.findAll(html).take(5).mapIndexed{i,m->
+                          val title=clean(m.groupValues[2])
+                          val href=m.groupValues[1].replace("&amp;","&")
+                          val redirect=Regex("[?&]uddg=([^&]+)").find(href)?.groupValues?.get(1)
+                          val url=if(redirect!=null) try{java.net.URLDecoder.decode(redirect,"UTF-8")}catch(_:Exception){href}else href
+                          if(title.isBlank()) "" else (i+1).toString()+". "+title+
+                              (snippets.getOrNull(i)?.let{"\\n"+it}?: "")+"\\nŹródło: "+url
+                      }.filter{it.isNotBlank()}.toList()
+                      if(results.isEmpty()) "Nie udało mi się odczytać wyników wyszukiwania. Spróbuj ponownie."
+                      else "Wyniki dla: "+query+". To skróty z wyszukiwarki — sprawdź ważne informacje na stronach źródłowych.\\n\\n"+results.joinToString("\\n\\n")
+                  } catch(e:Exception) {
+                      "Nie mogę teraz połączyć się z internetem: "+(e.message?:"błąd połączenia").take(150)
+                  } finally { c?.disconnect() }
+              }
+              private fun clean(s:String)=s.replace(Regex("(?is)<[^>]+>")," ")
+                  .replace("&amp;","&").replace("&quot;","\\"").replace("&#39;","'")
+                  .replace("&lt;","<").replace("&gt;",">").replace("&#x27;","'")
+                  .replace(Regex("\\\\s+")," ").trim()
+          }
+          KOTLIN
+
+          python3 - <<'PY'
+          import os,re
+          from pathlib import Path
+          root=Path(os.environ["PROJECT_DIR"])
+          src=root/"app/src/main/java/pl/joda/assistant"
+          manifest=root/"app/src/main/AndroidManifest.xml"
+          m=manifest.read_text()
+          if "android.permission.INTERNET" not in m:
+              m=re.sub(r'(<manifest\\b[^>]*>)',r'\\1\\n    <uses-permission android:name="android.permission.INTERNET" />',m,count=1)
+              manifest.write_text(m)
+          a_path=src/"MainActivity.kt"; a=a_path.read_text()
+          old="val native = JodaNativeEngine(this).respond(message)"
+          new="""val phone = DarekPhoneActions.handle(this, message)
+                          val web = if (phone == null) JodaWebSearch.handle(this, message) else null
+                          val native = phone ?: web ?: JodaNativeEngine(this).respond(message)"""
+          if old not in a: raise SystemExit("Brak punktu routingu w MainActivity")
+          a_path.write_text(a.replace(old,new,1))
+          w_path=src/"WakeWordService.kt"; w=w_path.read_text()
+          old="val native = local ?: JodaNativeEngine(this).respond(message)"
+          new="""val phone = DarekPhoneActions.handle(this, message)
+                          val web = if (phone == null) JodaWebSearch.handle(this, message) else null
+                          val native = phone ?: web ?: local ?: JodaNativeEngine(this).respond(message)"""
+          if old not in w: raise SystemExit("Brak punktu routingu w WakeWordService")
+          w_path.write_text(w.replace(old,new,1))
+          print("Internet and phone action router connected to text and voice.")
+          PY
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root=Path(os.environ["PROJECT_DIR"]); src=root/"app/src/main/java/pl/joda/assistant"
+          m=(root/"app/src/main/AndroidManifest.xml").read_text()
+          assert "android.permission.INTERNET" in m
+          assert "JodaWebSearch.handle(this, message)" in (src/"MainActivity.kt").read_text()
+          assert "JodaWebSearch.handle(this, message)" in (src/"WakeWordService.kt").read_text()
+          assert "DarekPhoneActions.handle(this, message)" in (src/"WakeWordService.kt").read_text()
+          assert not any("android.permission."+x in m for x in ["READ_CONTACTS","READ_CALL_LOG","READ_SMS","SEND_SMS"])
+          print("PASS: internet permission + voice/text routing; no broad contacts/SMS permissions.")
+          PY
+
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
