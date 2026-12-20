@@ -4203,8 +4203,13 @@ jobs:
           import android.os.Bundle
           import android.content.Intent
           import android.content.pm.PackageManager
+          import android.net.Uri
           import android.webkit.WebView
           import android.widget.Button
+          import android.widget.Toast
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.OutputStreamWriter
           import android.widget.LinearLayout
           import android.widget.ScrollView
           import android.widget.TextView
@@ -4234,6 +4239,27 @@ jobs:
                       setTextColor(android.graphics.Color.WHITE)
                       setPadding(0, 24, 0, 24)
                   }
+                  val backup = Button(this).apply {
+                      text = "ZAPISZ KOPIĘ PAMIĘCI JODY"
+                      setOnClickListener {
+                          val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                              addCategory(Intent.CATEGORY_OPENABLE)
+                              type = "application/json"
+                              putExtra(Intent.EXTRA_TITLE, "JODA-pamiec-backup.json")
+                          }
+                          startActivityForResult(intent, 701)
+                      }
+                  }
+                  val restore = Button(this).apply {
+                      text = "PRZYWRÓĆ KOPIĘ PAMIĘCI"
+                      setOnClickListener {
+                          val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                              addCategory(Intent.CATEGORY_OPENABLE)
+                              type = "application/json"
+                          }
+                          startActivityForResult(intent, 702)
+                      }
+                  }
                   val share = Button(this).apply {
                       text = "UDOSTĘPNIJ RAPORT DIAGNOSTYCZNY"
                       setOnClickListener {
@@ -4252,9 +4278,104 @@ jobs:
                   root.addView(title)
                   root.addView(ScrollView(this).apply { addView(details) },
                       LinearLayout.LayoutParams(-1, 0, 1f))
+                  root.addView(backup)
+                  root.addView(restore)
                   root.addView(share)
                   root.addView(close)
                   setContentView(root)
+              }
+
+              private val memoryPrefs = listOf(
+                  "joda_memory", "darek_core", "joda_learning_v1",
+                  "joda_brain_v1", "joda_native_engine_v1"
+              )
+
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (resultCode != RESULT_OK) return
+                  val uri = data?.data ?: return
+                  try {
+                      when (requestCode) {
+                          701 -> {
+                              contentResolver.openOutputStream(uri)?.use { stream ->
+                                  OutputStreamWriter(stream, Charsets.UTF_8).use { writer ->
+                                      writer.write(createMemoryBackup().toString(2))
+                                  }
+                              } ?: throw IllegalStateException("Nie można zapisać pliku kopii.")
+                              Toast.makeText(this, "Kopia pamięci JODY została zapisana.", Toast.LENGTH_LONG).show()
+                          }
+                          702 -> {
+                              val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                  ?: throw IllegalStateException("Nie można odczytać pliku kopii.")
+                              restoreMemoryBackup(JSONObject(raw))
+                              Toast.makeText(this, "Pamięć JODY została przywrócona.", Toast.LENGTH_LONG).show()
+                          }
+                      }
+                  } catch (e: Exception) {
+                      Toast.makeText(this, "Błąd kopii pamięci: " + (e.message ?: "nieznany błąd"), Toast.LENGTH_LONG).show()
+                  }
+              }
+
+              private fun createMemoryBackup(): JSONObject {
+                  val root = JSONObject()
+                  root.put("format", "joda-memory-backup-v1")
+                  root.put("createdAt", System.currentTimeMillis())
+                  val allPrefs = JSONObject()
+                  for (name in memoryPrefs) {
+                      val values = getSharedPreferences(name, MODE_PRIVATE).all
+                      val saved = JSONObject()
+                      for ((key, value) in values) {
+                          val item = JSONObject()
+                          when (value) {
+                              is String -> { item.put("type", "string"); item.put("value", value) }
+                              is Boolean -> { item.put("type", "boolean"); item.put("value", value) }
+                              is Int -> { item.put("type", "int"); item.put("value", value) }
+                              is Long -> { item.put("type", "long"); item.put("value", value) }
+                              is Float -> { item.put("type", "float"); item.put("value", value.toDouble()) }
+                              is Set<*> -> {
+                                  item.put("type", "stringSet")
+                                  val array = JSONArray()
+                                  value.filterIsInstance<String>().forEach { array.put(it) }
+                                  item.put("value", array)
+                              }
+                              else -> continue
+                          }
+                          saved.put(key, item)
+                      }
+                      allPrefs.put(name, saved)
+                  }
+                  root.put("preferences", allPrefs)
+                  return root
+              }
+
+              private fun restoreMemoryBackup(root: JSONObject) {
+                  if (root.optString("format") != "joda-memory-backup-v1")
+                      throw IllegalArgumentException("Nieprawidłowy format kopii JODY.")
+                  val allPrefs = root.optJSONObject("preferences")
+                      ?: throw IllegalArgumentException("Kopia nie zawiera pamięci.")
+                  for (name in memoryPrefs) {
+                      val saved = allPrefs.optJSONObject(name) ?: continue
+                      val editor = getSharedPreferences(name, MODE_PRIVATE).edit().clear()
+                      val keys = saved.keys()
+                      while (keys.hasNext()) {
+                          val key = keys.next()
+                          val item = saved.optJSONObject(key) ?: continue
+                          val value = item.opt("value")
+                          when (item.optString("type")) {
+                              "string" -> if (value is String) editor.putString(key, value)
+                              "boolean" -> if (value is Boolean) editor.putBoolean(key, value)
+                              "int" -> if (value is Number) editor.putInt(key, value.toInt())
+                              "long" -> if (value is Number) editor.putLong(key, value.toLong())
+                              "float" -> if (value is Number) editor.putFloat(key, value.toFloat())
+                              "stringSet" -> if (value is JSONArray) {
+                                  val set = mutableSetOf<String>()
+                                  for (i in 0 until value.length()) if (!value.isNull(i)) set.add(value.getString(i))
+                                  editor.putStringSet(key, set)
+                              }
+                          }
+                      }
+                      editor.apply()
+                  }
               }
 
               private fun buildReport(): String {
