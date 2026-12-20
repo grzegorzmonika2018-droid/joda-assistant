@@ -4836,14 +4836,20 @@ jobs:
               ai.write_text(ai_text)
 
           # Mark voice-originated text so Qwen can interpret likely ASR mistakes.
-          old_voice = 'val reply = local ?: DarekLocalAI.answer(this, message)'
-          new_voice = 'val reply = local ?: DarekLocalAI.answer(this, "To jest transkrypcja wypowiedzi głosowej z Vosk; może zawierać błędy rozpoznawania. Zinterpretuj ją ostrożnie: " + message)'
+          voice_context = '"To jest transkrypcja wypowiedzi głosowej z Vosk; może zawierać błędy rozpoznawania. Zinterpretuj ją ostrożnie: " + message'
+          plain_call = "DarekLocalAI.answer(this, message)"
+          contextual_call = "DarekLocalAI.answer(this, " + voice_context + ")"
           wake_text = wake.read_text()
-          if old_voice in wake_text:
-              wake_text = wake_text.replace(old_voice, new_voice, 1)
+          if contextual_call not in wake_text:
+              # The current service routes phone/web/local/online answers through
+              # one final 'native' expression; the old 'val reply = local ?: ...'
+              # anchor belonged to an obsolete service implementation.
+              native_pos = wake_text.find("val native =")
+              call_pos = wake_text.find(plain_call, native_pos) if native_pos >= 0 else -1
+              if call_pos < 0:
+                  raise SystemExit("Nie znaleziono lokalnego modelu w końcowym routingu odpowiedzi głosowej")
+              wake_text = wake_text[:call_pos] + contextual_call + wake_text[call_pos + len(plain_call):]
               wake.write_text(wake_text)
-          elif new_voice not in wake_text:
-              raise SystemExit("Nie znaleziono odpowiedzi głosowej do przekazania kontekstu transkrypcji")
 
           checks = {
               "audio enhancer class": (src / "JodaAudioEnhancer.kt").exists(),
