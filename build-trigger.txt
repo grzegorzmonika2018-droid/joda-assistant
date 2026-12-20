@@ -15,3 +15,5 @@ Persistent update signing + incrementing Android version code 2026-12-20
 update-fix-2026-12-20
 
 Diagnostic-only JODA build without persistent signing; never install over an existing app.
+
+Require persistent JODA signing; block temporary debug signing 2026-12-20
