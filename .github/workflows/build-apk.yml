@@ -4325,8 +4325,8 @@ jobs:
                       val code=c.responseCode
                       if(code !in 200..299) return "Wyszukiwarka zwróciła błąd HTTP "+code
                       val html=c.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText().take(1500000)}
-                      val linkRe=Regex("(?is)<a[^>]*class=[\\"'][^\\"']*result__a[^\\"']*[\\"'][^>]*href=[\\"']([^\\"']+)[\\"'][^>]*>(.*?)</a>")
-                      val snipRe=Regex("(?is)<(?:a|div)[^>]*class=[\\"'][^\\"']*result__snippet[^\\"']*[\\"'][^>]*>(.*?)</(?:a|div)>")
+                      val linkRe=Regex("""(?is)<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>""")
+                      val snipRe=Regex("""(?is)<(?:a|div)[^>]*class="[^"]*result__snippet[^"]*"[^>]*>(.*?)</(?:a|div)>""")
                       val snippets=snipRe.findAll(html).map{clean(it.groupValues[1])}.toList()
                       val results=linkRe.findAll(html).take(5).mapIndexed{i,m->
                           val title=clean(m.groupValues[2])
