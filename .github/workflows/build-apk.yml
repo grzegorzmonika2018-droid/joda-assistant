@@ -4762,21 +4762,26 @@ jobs:
           elif "extractMemoryPayload(message)" not in c:
               raise SystemExit("Nie znaleziono miejsca wydobywania treści pamięci")
           if "private fun extractMemoryPayload(message: String)" not in c:
-              marker = "              private fun readMemory(): List<MemoryItem> {"
-              if marker not in c: raise SystemExit("Nie znaleziono miejsca na parser pamięci")
-              helper = """              private fun extractMemoryPayload(message: String): String {
-                  val prefixes = listOf("zapisz w pamięci", "zapisz w pamieci", "dodaj do pamięci",
-                      "dodaj do pamieci", "zapamiętaj", "zapamietaj", "pamiętaj", "pamietaj",
-                      "nie zapomnij", "zanotuj", "zapisz")
-                  val normalized = normalize(message)
-                  val prefix = prefixes.firstOrNull { normalized.startsWith(normalize(it)) }
-                  var value = if (prefix != null) message.drop(prefix.length) else message.substringAfter(' ', "")
-                  value = value.trim().trimStart(',', ':', ';', '-', ' ')
-                  return value.replace(Regex("^(że|ze)\\\\s+", RegexOption.IGNORE_CASE), "").trim()
-              }
-
-          """
-              c = c.replace(marker, helper + marker, 1)
+              # Match the function independent of generated Kotlin indentation.
+              marker = "private fun readMemory(): List<MemoryItem> {"
+              pos = c.find(marker)
+              if pos < 0: raise SystemExit("Nie znaleziono funkcji readMemory dla parsera pamięci")
+              line_start = c.rfind("\\n", 0, pos) + 1
+              indent = c[line_start:pos]
+              helper_lines = [
+                  "private fun extractMemoryPayload(message: String): String {",
+                  "    val prefixes = listOf(\"zapisz w pamięci\", \"zapisz w pamieci\", \"dodaj do pamięci\",",
+                  "        \"dodaj do pamieci\", \"zapamiętaj\", \"zapamietaj\", \"pamiętaj\", \"pamietaj\",",
+                  "        \"nie zapomnij\", \"zanotuj\", \"zapisz\")",
+                  "    val normalized = normalize(message)",
+                  "    val prefix = prefixes.firstOrNull { normalized.startsWith(normalize(it)) }",
+                  "    var value = if (prefix != null) message.drop(prefix.length) else message.substringAfter(' ', \"\")",
+                  "    value = value.trim().trimStart(',', ':', ';', '-', ' ')",
+                  "    return value.replace(Regex(\"^(że|ze)\\\\s+\", RegexOption.IGNORE_CASE), \"\").trim()",
+                  "}"
+              ]
+              helper = "\\n".join(indent + line for line in helper_lines) + "\\n\\n"
+              c = c[:line_start] + helper + c[line_start:]
 
           old_norm = """private fun normalize(value: String): String =
                   value.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()"""
