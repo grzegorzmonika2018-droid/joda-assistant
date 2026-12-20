@@ -4005,7 +4005,7 @@ jobs:
           PY
           cat > "$ASSET_DIR/index.html" <<'HTML'
           <!doctype html>
-          <html lang="pl" data-avatar="$AVATAR_FILE"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <html lang="pl" data-avatar="__JODA_AVATAR_FILE__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
           <style>
           *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050912}
           body{background:radial-gradient(ellipse at 50% 40%,#182432 0%,#0a111d 48%,#03060c 100%)}
@@ -4092,6 +4092,9 @@ jobs:
           })();
           </script></body></html>
           HTML
+          # Expand the avatar filename after the quoted heredoc; otherwise WebView requests a literal $AVATAR_FILE.
+          sed -i "s/__JODA_AVATAR_FILE__/${AVATAR_FILE}/g" "$ASSET_DIR/index.html"
+          grep -Fq "data-avatar=\"${AVATAR_FILE}\"" "$ASSET_DIR/index.html"
           cat > "$JAVA_DIR/JodaFaceView.kt" <<'KOTLIN'
           package pl.joda.assistant
 
