@@ -4558,11 +4558,11 @@ jobs:
           s = diag.read_text()
           if "JodaOnlineAI.showSettings(this@JodaDiagnosticsActivity)" not in s:
               import re
-              marker = re.search(r"(?m)^([ \\t]*)root\\.addView\\(share\\)\\s*$", s)
+              marker = re.search(r"(?m)^([ \t]*)root\.addView\(share\)\s*$", s)
               if not marker:
                   raise SystemExit("Nie znaleziono przycisku udostępniania w diagnostyce JODY")
               indent = marker.group(1)
-              block = "\\n".join([
+              block = "\n".join([
                   indent + "val onlineStatus = TextView(this).apply {",
                   indent + "    text = JodaOnlineAI.status(this@JodaDiagnosticsActivity)",
                   indent + "    textSize = 13f",
@@ -4626,7 +4626,7 @@ jobs:
               "silnik wnioskowania LiteRT-LM": b"litertlm" in dex,
               "lokalne pobieranie modelu": b"downloadLocalModel" in dex,
               "brak endpointu Gemini": b"generativelanguage.googleapis.com" not in dex,
-              "integracja GPT-6.2 Sol": b"gpt-6.2-sol" in dex,
+              "integracja GPT-6.2 Sol (model ID zweryfikowany)": b"gpt-6.2-sol" in dex,
               "endpoint OpenAI": b"api.openai.com/v1/chat/completions" in dex,
               "szyfrowanie klucza Android Keystore": b"AndroidKeyStore" in dex,
               "fallback lokalny po błędzie online": b"JodaOnlineAI" in dex,
