@@ -4233,7 +4233,7 @@ jobs:
                   val mic = checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                   val web = try { WebView.getCurrentWebViewPackage()?.versionName ?: "brak danych" }
                             catch (_: Exception) { "niedostępny" }
-                  val avatar = assetSize("joda/ananya.glb")
+                  val avatar = assetSize("joda/joda-wife.glb")
                   val three = assetSize("joda/three.module.js")
                   val loader = assetSize("joda/GLTFLoader.js")
                   val wakeModel = try { assets.list("model")?.size ?: 0 } catch (_: Exception) { 0 }
