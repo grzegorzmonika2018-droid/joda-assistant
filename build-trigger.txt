@@ -13,3 +13,5 @@ Standalone JODA offline build: no hosted AI API
 Persistent update signing + incrementing Android version code 2026-12-20
 
 update-fix-2026-12-20
+
+Diagnostic-only JODA build without persistent signing; never install over an existing app.
