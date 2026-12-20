@@ -4337,13 +4337,13 @@ jobs:
                               (snippets.getOrNull(i)?.let{"\\n"+it}?: "")+"\\nŹródło: "+url
                       }.filter{it.isNotBlank()}.toList()
                       if(results.isEmpty()) "Nie udało mi się odczytać wyników wyszukiwania. Spróbuj ponownie."
-                      else "Wyniki dla: "+query+". To skróty z wyszukiwarki — sprawdź ważne informacje na stronach źródłowych.\\n\\n"+results.joinToString("\\n\\n")
+                      else "Wyniki dla: "+query+". To skróty z wyszukiwarki — sprawdź ważne informacje na stronach źródłowych.\n\n"+results.joinToString("\n\n")
                   } catch(e:Exception) {
                       "Nie mogę teraz połączyć się z internetem: "+(e.message?:"błąd połączenia").take(150)
                   } finally { c?.disconnect() }
               }
               private fun clean(s:String)=s.replace(Regex("(?is)<[^>]+>")," ")
-                  .replace("&amp;","&").replace("&quot;","\\"").replace("&#39;","'")
+                  .replace("&amp;","&").replace("&quot;","\"").replace("&#39;","'")
                   .replace("&lt;","<").replace("&gt;",">").replace("&#x27;","'")
                   .replace(Regex("\\\\s+")," ").trim()
           }
@@ -4368,9 +4368,8 @@ jobs:
           a_path.write_text(a.replace(old,new,1))
           w_path=src/"WakeWordService.kt"; w=w_path.read_text()
           old="val native = local ?: JodaNativeEngine(this).respond(message)"
-          new="""val phone = DarekPhoneActions.handle(this, message)
-                          val web = if (phone == null) JodaWebSearch.handle(this, message) else null
-                          val native = phone ?: web ?: local ?: JodaNativeEngine(this).respond(message)"""
+                          val web = JodaWebSearch.handle(this, message)
+                          val native = web ?: local ?: JodaNativeEngine(this).respond(message)
           if old not in w: raise SystemExit("Brak punktu routingu w WakeWordService")
           w_path.write_text(w.replace(old,new,1))
           print("Internet and phone action router connected to text and voice.")
