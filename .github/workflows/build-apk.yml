@@ -4888,49 +4888,59 @@ jobs:
           JODA_KEY_PASSWORD: ${{ secrets.JODA_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -n "${JODA_KEYSTORE_BASE64:-}" && -n "${JODA_KEYSTORE_PASSWORD:-}" && -n "${JODA_KEY_ALIAS:-}" && -n "${JODA_KEY_PASSWORD:-}" ]]; then
-            STORE_FILE="$RUNNER_TEMP/joda-release.jks"
-            printf '%s' "$JODA_KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
-            keytool -list -keystore "$STORE_FILE" -storepass "$JODA_KEYSTORE_PASSWORD" -alias "$JODA_KEY_ALIAS" >/dev/null
-            chmod 600 "$STORE_FILE"
-            {
-              echo "JODA_KEYSTORE_FILE=$STORE_FILE"
-              echo "JODA_KEYSTORE_PASSWORD=$JODA_KEYSTORE_PASSWORD"
-              echo "JODA_KEY_ALIAS=$JODA_KEY_ALIAS"
-              echo "JODA_KEY_PASSWORD=$JODA_KEY_PASSWORD"
-              echo "JODA_PERSISTENT_SIGNING=true"
-            } >> "$GITHUB_ENV"
-            python3 - <<'PY'
+          for name in JODA_KEYSTORE_BASE64 JODA_KEYSTORE_PASSWORD JODA_KEY_ALIAS JODA_KEY_PASSWORD; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "::error::Brak wymaganego sekretu ${name}. APK nie zostanie zbudowany ani opublikowany."
+              exit 1
+            fi
+          done
+          STORE_FILE="$RUNNER_TEMP/joda-release.jks"
+          printf '%s' "$JODA_KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
+          keytool -list -keystore "$STORE_FILE" -storepass "$JODA_KEYSTORE_PASSWORD" -alias "$JODA_KEY_ALIAS" >/dev/null
+          chmod 600 "$STORE_FILE"
+          {
+            echo "JODA_KEYSTORE_FILE=$STORE_FILE"
+            echo "JODA_KEYSTORE_PASSWORD=$JODA_KEYSTORE_PASSWORD"
+            echo "JODA_KEY_ALIAS=$JODA_KEY_ALIAS"
+            echo "JODA_KEY_PASSWORD=$JODA_KEY_PASSWORD"
+            echo "JODA_PERSISTENT_SIGNING=true"
+          } >> "$GITHUB_ENV"
+          python3 - <<'PY'
           import os
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
           s = p.read_text()
-          if 'create("jodaRelease")' not in s:
-              marker = "    defaultConfig {"
-              if marker not in s:
-                  raise SystemExit("Nie znaleziono defaultConfig — nie mogę bezpiecznie ustawić podpisu.")
-              signing = """    signingConfigs {
-                  create("jodaRelease") {
-                      storeFile = file(System.getenv("JODA_KEYSTORE_FILE"))
-                      storePassword = System.getenv("JODA_KEYSTORE_PASSWORD")
-                      keyAlias = System.getenv("JODA_KEY_ALIAS")
-                      keyPassword = System.getenv("JODA_KEY_PASSWORD")
-                  }
+          signing = """    signingConfigs {
+              create("jodaRelease") {
+                  storeFile = file(System.getenv("JODA_KEYSTORE_FILE"))
+                  storePassword = System.getenv("JODA_KEYSTORE_PASSWORD")
+                  keyAlias = System.getenv("JODA_KEY_ALIAS")
+                  keyPassword = System.getenv("JODA_KEY_PASSWORD")
               }
-              buildTypes {
-                  getByName("debug") {
-                      signingConfig = signingConfigs.getByName("jodaRelease")
-                  }
-              }
+          }
           """
-              s = s.replace(marker, signing + marker, 1)
-              p.write_text(s)
-          print("Stały prywatny podpis JODY skonfigurowany.")
+          if 'create("jodaRelease")' in s:
+              raise SystemExit("Konfiguracja jodaRelease już istnieje — wymagana kontrola ręczna, aby uniknąć podwójnego podpisu.")
+          marker = "    defaultConfig {"
+          if marker not in s:
+              raise SystemExit("Nie znaleziono defaultConfig — przerwano bez zmiany podpisu.")
+          s = s.replace(marker, signing + marker, 1)
+          marker = "    buildTypes {"
+          if marker in s:
+              import re
+              pattern = r'buildTypes\s*\{.*?\n    \}'
+              m = re.search(pattern, s, re.S)
+              if not m:
+                  raise SystemExit("Nie można bezpiecznie znaleźć buildTypes.")
+              block = m.group(0)
+              if 'signingConfig = signingConfigs.getByName("jodaRelease")' not in block:
+                  block = block.replace('getByName("debug") {', 'getByName("debug") {\n            signingConfig = signingConfigs.getByName("jodaRelease")', 1)
+                  s = s[:m.start()] + block + s[m.end():]
+          else:
+              s += '\n    buildTypes { getByName("debug") { signingConfig = signingConfigs.getByName("jodaRelease") } }\n'
+          p.write_text(s)
+          print("Stały prywatny podpis JODY jest wymagany i skonfigurowany.")
           PY
-          else
-            echo "::warning::Brak kompletu sekretów — buduję wyłącznie diagnostyczny APK z tymczasowym podpisem. NIE INSTALOWAĆ jako aktualizacji."
-            echo "JODA_PERSISTENT_SIGNING=false" >> "$GITHUB_ENV"
-          fi
 
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
