@@ -4284,7 +4284,7 @@ jobs:
               private fun norm(s:String)=s.lowercase(Locale("pl","PL"))
                   .replace('ą','a').replace('ć','c').replace('ę','e').replace('ł','l')
                   .replace('ń','n').replace('ó','o').replace('ś','s').replace('ź','z').replace('ż','z')
-                  .replace(Regex("\\\\s+")," ").trim()
+                  .replace(Regex("\\s+")," ").trim()
 
               fun handle(ctx:Context, raw:String):String? {
                   val q=norm(raw)
