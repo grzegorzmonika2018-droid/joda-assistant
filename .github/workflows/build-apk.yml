@@ -4200,10 +4200,10 @@ jobs:
           if "JODA_WEBVIEW_FALLBACK" in s:
               print("WebView recovery screen already installed.")
               raise SystemExit(0)
-          marker = "          private val assetLoader = WebViewAssetLoader.Builder()"
+          marker = "private val assetLoader = WebViewAssetLoader.Builder()"
           if marker not in s:
               raise SystemExit("Nie znaleziono WebViewAssetLoader w JodaFaceView — przerwano poprawkę.")
-          addition = '''          // JODA_WEBVIEW_FALLBACK: visible recovery screen if the local 3D page cannot load.
+          addition = '''    // JODA_WEBVIEW_FALLBACK: visible recovery screen if the local 3D page cannot load.
               @Volatile private var jodaPageReady = false
               private val recoveryHtml = """
                   <!doctype html><html lang="pl"><meta charset="utf-8">
@@ -4225,39 +4225,21 @@ jobs:
                   }
               }
           '''
-          s = s.replace(marker, addition + "\n" + marker, 1)
-          old = '''                      override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                              super.onReceivedError(view, request, error)
-                              android.util.Log.e("Joda3D", "WebView resource error: ${error.errorCode} ${error.description} URL=${request.url}")
-                          }'''
-          new = '''                      override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
-                              super.onReceivedError(view, request, error)
-                              android.util.Log.e("Joda3D", "WebView resource error: ${error.errorCode} ${error.description} URL=${request.url}")
-                              if (request.isForMainFrame && !jodaPageReady) showRecoveryScreen(view)
-                          }'''
-          if old not in s:
-              raise SystemExit("Nie znaleziono callbacku onReceivedError — przerwano poprawkę.")
-          s = s.replace(old, new, 1)
-          old2 = '''                      override fun onPageFinished(view: WebView, url: String) {
-                              super.onPageFinished(view, url)
-                              android.util.Log.i("Joda3D", "Page loaded: $url")
-                          }'''
-          new2 = '''                      override fun onPageFinished(view: WebView, url: String) {
-                              super.onPageFinished(view, url)
-                              if (url.endsWith("/assets/joda/index.html")) jodaPageReady = true
-                              android.util.Log.i("Joda3D", "Page loaded: $url")
-                          }'''
-          if old2 not in s:
-              raise SystemExit("Nie znaleziono callbacku onPageFinished — przerwano poprawkę.")
-          s = s.replace(old2, new2, 1)
-          old3 = '                  loadUrl("https://appassets.androidplatform.net/assets/joda/index.html")'
-          new3 = '''                  loadUrl("https://appassets.androidplatform.net/assets/joda/index.html")
-                          postDelayed({ if (!jodaPageReady) showRecoveryScreen(this) }, 10000L)'''
-          if old3 not in s:
+          s = s.replace(marker, addition + marker, 1)
+          error_log = 'android.util.Log.e("Joda3D", "WebView resource error: ${error.errorCode} ${error.description} URL=${request.url}")'
+          if error_log not in s:
+              raise SystemExit("Nie znaleziono logu błędu WebView — przerwano poprawkę.")
+          s = s.replace(error_log, error_log + '\n                          if (request.isForMainFrame && !jodaPageReady) showRecoveryScreen(view)', 1)
+          page_done = "super.onPageFinished(view, url)"
+          if page_done not in s:
+              raise SystemExit("Nie znaleziono onPageFinished — przerwano poprawkę.")
+          s = s.replace(page_done, page_done + '\n                          if (url.endsWith("/assets/joda/index.html")) jodaPageReady = true', 1)
+          load = 'loadUrl("https://appassets.androidplatform.net/assets/joda/index.html")'
+          if load not in s:
               raise SystemExit("Nie znaleziono adresu startowego JODY — przerwano poprawkę.")
-          s = s.replace(old3, new3, 1)
+          s = s.replace(load, load + '\n                  postDelayed({ if (!jodaPageReady) showRecoveryScreen(this) }, 10000L)', 1)
           p.write_text(s)
-          print("PASS: JODA now has an on-screen recovery page for WebView load failures and startup timeout.")
+          print("PASS: widoczny ekran awaryjny WebView dodany.")
           PY
 
       - name: Add safe JODA diagnostics and report sharing
