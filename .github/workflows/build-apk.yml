@@ -4031,11 +4031,15 @@ jobs:
           #stage{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,rgba(74,126,150,.16),transparent 58%)}
           #stage:after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 48%,rgba(0,0,0,.42) 100%)}
           canvas{display:block;width:100%;height:100%}
-          #status{position:absolute;bottom:3.2%;left:0;width:100%;text-align:center;color:rgba(177,218,228,.48);font:500 9px system-ui;letter-spacing:2.5px;text-shadow:0 0 12px rgba(40,207,255,.25)}
-          #line{position:absolute;bottom:2.5%;left:38%;width:24%;height:1px;background:linear-gradient(90deg,transparent,rgba(115,192,209,.35),transparent)}
+          #status{position:absolute;z-index:5;bottom:8%;left:5%;width:90%;text-align:center;color:rgba(195,235,245,.94);font:600 12px system-ui;letter-spacing:1.4px;text-shadow:0 0 16px rgba(40,207,255,.45)}
+          #line{position:absolute;z-index:5;bottom:6.8%;left:30%;width:40%;height:1px;background:linear-gradient(90deg,transparent,rgba(115,192,209,.7),transparent)}
+          #fallback-core{position:absolute;z-index:2;left:50%;top:43%;width:min(58vw,250px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 36% 30%,#e8ffff 0%,#70d9ee 8%,#187d9e 28%,#092b49 52%,rgba(4,13,28,.2) 70%);box-shadow:0 0 35px rgba(55,205,235,.45),0 0 90px rgba(32,119,190,.28),inset -18px -24px 40px rgba(0,0,0,.7);animation:corePulse 3.2s ease-in-out infinite}
+          #fallback-core:before,#fallback-core:after{content:"";position:absolute;inset:-13%;border:1px solid rgba(115,220,240,.55);border-radius:50%;transform:rotateX(68deg);box-shadow:0 0 16px rgba(62,202,230,.28)}
+          #fallback-core:after{inset:-24%;transform:rotateY(68deg);border-color:rgba(115,170,230,.38)}
+          @keyframes corePulse{0%,100%{scale:.94;filter:brightness(.9)}50%{scale:1.04;filter:brightness(1.25)}}
           </style>
           </head>
-          <body><div id="stage"></div><div id="status">JODA • URUCHAMIAM</div><div id="line"></div>
+          <body><div id="stage"></div><div id="fallback-core"></div><div id="status">JODA • URUCHAMIAM</div><div id="line"></div>
           <script>
           const show3DError=(label,detail)=>{const e=document.getElementById('status');if(e)e.textContent=(label+' • '+String(detail||'nieznany błąd')).slice(0,110);};
           window.addEventListener('error',event=>show3DError('BŁĄD ŁADOWANIA 3D',event.message||event.filename||'błąd skryptu'),true);
@@ -4068,13 +4072,20 @@ jobs:
               const fill=new THREE.DirectionalLight(0xb8d4e4,1.05);fill.position.set(2.4,1.1,3.2);scene.add(fill);
               const rim=new THREE.PointLight(0x4abbd0,8,7);rim.position.set(1.7,2.2,-1);scene.add(rim);
               const root=new THREE.Group();scene.add(root);
+              let fallbackCore=null,fallbackRing=null;
               let morphs=[],blinkAt=performance.now()+2400,blinkStart=0,speaking=false,loadedModel=false,headBone=null,headBase=null,expressionAt=0,smile=0,gazeX=0,gazeY=0;
               function setMorph(names,value){for(const m of morphs){const d=m.morphTargetDictionary||{},v=m.morphTargetInfluences||[];for(const n of names){const i=d[n];if(i!==undefined)v[i]=value;}}}
               window.jodaStatus=v=>{status.textContent=String(v||'JODA').toUpperCase()};
               window.jodaSpeaking=v=>{speaking=!!v};
               status.textContent='JODA • ŁADOWANIE TWARZY';
               const avatarFile=document.documentElement.dataset.avatar||'';
-              if(!avatarFile){status.textContent='JODA • OCZEKUJE NA WŁASNY MODEL TWARZY';}
+              if(!avatarFile){
+                status.textContent='JODA • OCZEKUJE NA WŁASNY MODEL TWARZY';
+                fallbackCore=new THREE.Mesh(new THREE.IcosahedronGeometry(.68,4),new THREE.MeshStandardMaterial({color:0x73d9eb,emissive:0x075a78,emissiveIntensity:1.7,metalness:.32,roughness:.22}));
+                fallbackRing=new THREE.Mesh(new THREE.TorusGeometry(.92,.008,8,120),new THREE.MeshBasicMaterial({color:0x74d9ee,transparent:true,opacity:.72}));
+                root.add(fallbackCore);root.add(fallbackRing);
+                document.getElementById('fallback-core').style.display='none';
+              }
               else new GLTFLoader().load('./'+avatarFile,g=>{
                 const model=g.scene;root.add(model);
                 const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
@@ -4104,6 +4115,10 @@ jobs:
                   setMorph(['jawOpen','mouthOpen'],speaking?.07+Math.abs(Math.sin(t*7.2))*.13:0);
                   setMorph(['mouthSmileLeft','mouthSmileRight'],speaking?.045:smile);
                   setMorph(['browInnerUp'],speaking?.025:0);
+                } else if(fallbackCore) {
+                  fallbackCore.rotation.y=t*.24;fallbackCore.rotation.x=Math.sin(t*.4)*.08;
+                  const pulse=1+Math.sin(t*1.7)*.035;fallbackCore.scale.setScalar(pulse);
+                  if(fallbackRing){fallbackRing.rotation.x=1.08;fallbackRing.rotation.y=t*.32;}
                 }
                 renderer.render(scene,camera);
               }
