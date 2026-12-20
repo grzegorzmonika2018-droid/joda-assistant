@@ -4766,7 +4766,7 @@ jobs:
               marker = "private fun readMemory(): List<MemoryItem> {"
               pos = c.find(marker)
               if pos < 0: raise SystemExit("Nie znaleziono funkcji readMemory dla parsera pamięci")
-              line_start = c.rfind("\\n", 0, pos) + 1
+              line_start = c.rfind("\n", 0, pos) + 1
               indent = c[line_start:pos]
               helper_lines = [
                   "private fun extractMemoryPayload(message: String): String {",
@@ -4780,22 +4780,35 @@ jobs:
                   "    return value.replace(Regex(\"^(że|ze)\\\\s+\", RegexOption.IGNORE_CASE), \"\").trim()",
                   "}"
               ]
-              helper = "\\n".join(indent + line for line in helper_lines) + "\\n\\n"
+              helper = "\n".join(indent + line for line in helper_lines) + "\n\n"
               c = c[:line_start] + helper + c[line_start:]
 
-          old_norm = """private fun normalize(value: String): String =
-                  value.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()"""
-          new_norm = """private fun normalize(value: String): String =
-                  value.lowercase(Locale("pl", "PL"))
-                      .replace('ą', 'a').replace('ć', 'c').replace('ę', 'e')
-                      .replace('ł', 'l').replace('ń', 'n').replace('ó', 'o')
-                      .replace('ś', 's').replace('ź', 'z').replace('ż', 'z')
-                      .replace(Regex("[^a-z0-9 ]"), " ")
-                      .replace(Regex("\\s+"), " ").trim()"""
-          if old_norm in c:
-              c = c.replace(old_norm, new_norm, 1)
-          elif ".replace('ą', 'a')" not in c:
-              raise SystemExit("Nie znaleziono normalizacji polskich znaków")
+          # Replace normalize() independent of generated indentation.
+          norm_marker = "private fun normalize(value: String): String ="
+          norm_pos = c.find(norm_marker)
+          if norm_pos < 0:
+              raise SystemExit("Nie znaleziono funkcji normalize w DarekCore")
+          norm_line_start = c.rfind("\n", 0, norm_pos) + 1
+          norm_body_end = c.find(".trim()", norm_pos)
+          if norm_body_end < 0:
+              raise SystemExit("Nie znaleziono końca funkcji normalize")
+          norm_body_end += len(".trim()")
+          norm_line_end = c.find("\n", norm_body_end)
+          if norm_line_end < 0:
+              norm_line_end = len(c)
+          norm_indent = c[norm_line_start:norm_pos]
+          normalized_lines = [
+              "private fun normalize(value: String): String =",
+              '    value.lowercase(Locale("pl", "PL"))',
+              "        .replace('ą', 'a').replace('ć', 'c').replace('ę', 'e')",
+              "        .replace('ł', 'l').replace('ń', 'n').replace('ó', 'o')",
+              "        .replace('ś', 's').replace('ź', 'z').replace('ż', 'z')",
+              '        .replace(Regex("[^a-z0-9 ]"), " ")',
+              '        .replace(Regex("\\\\s+"), " ").trim()'
+          ]
+          new_normalize = "\n".join(norm_indent + line for line in normalized_lines)
+          c = c[:norm_line_start] + new_normalize + c[norm_line_end:]
+
 
           prompt_marker = "Nie obiecuj nieograniczonego dostępu do telefonu; korzystaj wyłącznie z nadanych uprawnień."
           prompt_extra = prompt_marker + """
