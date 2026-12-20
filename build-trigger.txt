@@ -18,3 +18,4 @@ Diagnostic-only JODA build without persistent signing; never install over an exi
 
 Require persistent JODA signing; block temporary debug signing 2026-12-20
 CI compile after memory restore safety changes
+BUILD active audioLoop enhancement and verify actual microphone code
