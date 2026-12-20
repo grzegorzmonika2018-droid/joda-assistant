@@ -4044,7 +4044,7 @@ jobs:
                 const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
                 const scale=2.25/Math.max(size.y,.01);model.scale.setScalar(scale);
                 model.position.set(-center.x*scale,-center.y*scale-.18,-center.z*scale);
-                camera.position.set(0,.12,Math.max(2.4,size.z*scale*2.35));camera.lookAt(0,.05,0);
+                const portraitTargetY=(box.min.y+size.y*.78-center.y)*scale-.18;\n                camera.position.set(0,portraitTargetY,Math.max(1.85,Math.min(2.2,size.z*scale*2.15)));camera.lookAt(0,portraitTargetY,0);
                 model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary)morphs.push(o)});
                 if(!morphs.length){status.textContent='MODEL 3D BEZ MIMIKI';return;}
                 loadedModel=true;status.textContent='JODA • GOTOWA OFFLINE';
