@@ -4190,6 +4190,76 @@ jobs:
           echo "Installed offline GLB avatar, Three.js runtime and native WebView 3D renderer."
           echo "Avatar licence: MIT; runtime: Three.js 0.170.0."
 
+      - name: Add visible WebView recovery screen if JODA 3D fails
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/JodaFaceView.kt"
+          s = p.read_text()
+          if "JODA_WEBVIEW_FALLBACK" in s:
+              print("WebView recovery screen already installed.")
+              raise SystemExit(0)
+          marker = "          private val assetLoader = WebViewAssetLoader.Builder()"
+          if marker not in s:
+              raise SystemExit("Nie znaleziono WebViewAssetLoader w JodaFaceView — przerwano poprawkę.")
+          addition = '''          // JODA_WEBVIEW_FALLBACK: visible recovery screen if the local 3D page cannot load.
+              @Volatile private var jodaPageReady = false
+              private val recoveryHtml = """
+                  <!doctype html><html lang="pl"><meta charset="utf-8">
+                  <meta name="viewport" content="width=device-width,initial-scale=1">
+                  <body style="margin:0;background:radial-gradient(circle at 50% 40%,#16384b,#050912 72%);color:#e8faff;font-family:system-ui;min-height:100vh;display:grid;place-items:center;text-align:center">
+                  <main style="padding:28px"><div style="font-size:clamp(54px,18vw,96px);font-weight:300;letter-spacing:.18em;color:#82eaff;text-shadow:0 0 32px #1a9fca">JODA</div>
+                  <div style="margin-top:22px;font-size:14px;letter-spacing:.14em">TRYB AWARYJNY</div>
+                  <p style="max-width:28em;line-height:1.6;color:#b9d5df">Interfejs JODY działa. Silnik animacji 3D nie uruchomił się i zostanie zdiagnozowany przy kolejnej aktualizacji.</p></main></body></html>
+              """.trimIndent()
+              private fun showRecoveryScreen(view: WebView) {
+                  if (jodaPageReady) return
+                  jodaPageReady = true
+                  android.util.Log.e("Joda3D", "Uruchamiam widoczny ekran awaryjny.")
+                  view.post {
+                      view.loadDataWithBaseURL(
+                          "https://appassets.androidplatform.net/",
+                          recoveryHtml, "text/html", "UTF-8", null
+                      )
+                  }
+              }
+          '''
+          s = s.replace(marker, addition + "\n" + marker, 1)
+          old = '''                      override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                              super.onReceivedError(view, request, error)
+                              android.util.Log.e("Joda3D", "WebView resource error: ${error.errorCode} ${error.description} URL=${request.url}")
+                          }'''
+          new = '''                      override fun onReceivedError(view: WebView, request: WebResourceRequest, error: android.webkit.WebResourceError) {
+                              super.onReceivedError(view, request, error)
+                              android.util.Log.e("Joda3D", "WebView resource error: ${error.errorCode} ${error.description} URL=${request.url}")
+                              if (request.isForMainFrame && !jodaPageReady) showRecoveryScreen(view)
+                          }'''
+          if old not in s:
+              raise SystemExit("Nie znaleziono callbacku onReceivedError — przerwano poprawkę.")
+          s = s.replace(old, new, 1)
+          old2 = '''                      override fun onPageFinished(view: WebView, url: String) {
+                              super.onPageFinished(view, url)
+                              android.util.Log.i("Joda3D", "Page loaded: $url")
+                          }'''
+          new2 = '''                      override fun onPageFinished(view: WebView, url: String) {
+                              super.onPageFinished(view, url)
+                              if (url.endsWith("/assets/joda/index.html")) jodaPageReady = true
+                              android.util.Log.i("Joda3D", "Page loaded: $url")
+                          }'''
+          if old2 not in s:
+              raise SystemExit("Nie znaleziono callbacku onPageFinished — przerwano poprawkę.")
+          s = s.replace(old2, new2, 1)
+          old3 = '                  loadUrl("https://appassets.androidplatform.net/assets/joda/index.html")'
+          new3 = '''                  loadUrl("https://appassets.androidplatform.net/assets/joda/index.html")
+                          postDelayed({ if (!jodaPageReady) showRecoveryScreen(this) }, 10000L)'''
+          if old3 not in s:
+              raise SystemExit("Nie znaleziono adresu startowego JODY — przerwano poprawkę.")
+          s = s.replace(old3, new3, 1)
+          p.write_text(s)
+          print("PASS: JODA now has an on-screen recovery page for WebView load failures and startup timeout.")
+          PY
+
       - name: Add safe JODA diagnostics and report sharing
         run: |
           set -euo pipefail
