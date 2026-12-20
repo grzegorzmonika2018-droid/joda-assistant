@@ -83,6 +83,22 @@ jobs:
           PY
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
+      - name: Keep Android app identity and increment version for updates
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
+          s = p.read_text()
+          if not re.search(r'\\bversionCode\\s*=\\s*\\d+', s):
+              raise SystemExit("Nie znaleziono versionCode — przerywam, aby nie zmienić tożsamości aplikacji.")
+          s = re.sub(r'(\\bversionCode\\s*=\\s*)\\d+', lambda m: m.group(1) + os.environ["VERSION_CODE"], s, count=1)
+          p.write_text(s)
+          print("Ustawiono versionCode =", os.environ["VERSION_CODE"])
+          PY
+
       - name: JODA SOURCE INSPECTION (read original project before migration)
         run: |
           echo '===== README-PL.txt ====='
@@ -4675,6 +4691,12 @@ jobs:
           if not all(checks.values()):
               raise SystemExit("Kontrola zmian obsługi mowy nie przeszła.")
           PY
+
+      - name: Restore persistent Android debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: joda-debug-signing-v1
 
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
