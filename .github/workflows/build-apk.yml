@@ -4692,14 +4692,64 @@ jobs:
               raise SystemExit("Kontrola zmian obsługi mowy nie przeszła.")
           PY
 
-      - name: Restore persistent Android debug signing key
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: joda-debug-signing-v1
+      - name: Configure persistent private JODA signing
+        env:
+          JODA_KEYSTORE_BASE64: ${{ secrets.JODA_KEYSTORE_BASE64 }}
+          JODA_KEYSTORE_PASSWORD: ${{ secrets.JODA_KEYSTORE_PASSWORD }}
+          JODA_KEY_ALIAS: ${{ secrets.JODA_KEY_ALIAS }}
+          JODA_KEY_PASSWORD: ${{ secrets.JODA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${JODA_KEYSTORE_BASE64:-}" || -z "${JODA_KEYSTORE_PASSWORD:-}" || -z "${JODA_KEY_ALIAS:-}" || -z "${JODA_KEY_PASSWORD:-}" ]]; then
+            echo "::error::Brak sekretów podpisu. Dodaj JODA_KEYSTORE_BASE64, JODA_KEYSTORE_PASSWORD, JODA_KEY_ALIAS i JODA_KEY_PASSWORD w GitHub Actions Secrets."
+            exit 1
+          fi
+          STORE_FILE="$RUNNER_TEMP/joda-release.jks"
+          printf '%s' "$JODA_KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
+          keytool -list -keystore "$STORE_FILE" -storepass "$JODA_KEYSTORE_PASSWORD" -alias "$JODA_KEY_ALIAS" >/dev/null
+          chmod 600 "$STORE_FILE"
+          {
+            echo "JODA_KEYSTORE_FILE=$STORE_FILE"
+            echo "JODA_KEYSTORE_PASSWORD=$JODA_KEYSTORE_PASSWORD"
+            echo "JODA_KEY_ALIAS=$JODA_KEY_ALIAS"
+            echo "JODA_KEY_PASSWORD=$JODA_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
+          s = p.read_text()
+          if 'create("jodaRelease")' not in s:
+              marker = "    defaultConfig {"
+              if marker not in s:
+                  raise SystemExit("Nie znaleziono defaultConfig — nie mogę bezpiecznie ustawić podpisu.")
+              signing = """    signingConfigs {
+                  create("jodaRelease") {
+                      storeFile = file(System.getenv("JODA_KEYSTORE_FILE"))
+                      storePassword = System.getenv("JODA_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("JODA_KEY_ALIAS")
+                      keyPassword = System.getenv("JODA_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  getByName("debug") {
+                      signingConfig = signingConfigs.getByName("jodaRelease")
+                  }
+              }
+          """
+              s = s.replace(marker, signing + marker, 1)
+              p.write_text(s)
+          print("Stały prywatny podpis JODY skonfigurowany.")
+          PY
 
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK signing identity
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
 
       - name: Audit JODA offline APK
         run: |
