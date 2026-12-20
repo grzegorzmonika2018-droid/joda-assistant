@@ -4417,6 +4417,28 @@ jobs:
                       throw IllegalArgumentException("Nieprawidłowy format kopii JODY.")
                   val allPrefs = root.optJSONObject("preferences")
                       ?: throw IllegalArgumentException("Kopia nie zawiera pamięci.")
+                  // Validate the complete backup before clearing even one current preference file.
+                  for (name in memoryPrefs) {
+                      val saved = allPrefs.optJSONObject(name) ?: continue
+                      val keys = saved.keys()
+                      while (keys.hasNext()) {
+                          val key = keys.next()
+                          val item = saved.optJSONObject(key)
+                              ?: throw IllegalArgumentException("Uszkodzony wpis pamięci: " + name + "/" + key)
+                          val value = item.opt("value")
+                          val valid = when (item.optString("type")) {
+                              "string" -> value is String
+                              "boolean" -> value is Boolean
+                              "int", "long", "float" -> value is Number
+                              "stringSet" -> {
+                                  if (value !is JSONArray) false
+                                  else (0 until value.length()).all { value.isNull(it) || value.get(it) is String }
+                              }
+                              else -> false
+                          }
+                          if (!valid) throw IllegalArgumentException("Nieprawidłowa wartość pamięci: " + name + "/" + key)
+                      }
+                  }
                   for (name in memoryPrefs) {
                       val saved = allPrefs.optJSONObject(name) ?: continue
                       val editor = getSharedPreferences(name, MODE_PRIVATE).edit().clear()
