@@ -21,3 +21,4 @@ CI compile after memory restore safety changes
 BUILD active audioLoop enhancement and verify actual microphone code
 
 Fresh install build with restored visible JODA controls and native animated face 2026-12-20
+BUILD263: zachowanie pełnego interfejsu i wycentrowanie rdzenia 3D
