@@ -4429,7 +4429,7 @@ jobs:
               fun showSettings(activity: Activity) {
                   val input = EditText(activity).apply {
                       hint = "Wklej klucz API OpenAI"
-                      singleLine = true
+                      setSingleLine(true)
                       inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
                   }
                   val info = TextView(activity).apply {
