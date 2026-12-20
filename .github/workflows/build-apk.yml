@@ -4836,21 +4836,19 @@ jobs:
           JODA_KEY_PASSWORD: ${{ secrets.JODA_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          if [[ -z "${JODA_KEYSTORE_BASE64:-}" || -z "${JODA_KEYSTORE_PASSWORD:-}" || -z "${JODA_KEY_ALIAS:-}" || -z "${JODA_KEY_PASSWORD:-}" ]]; then
-            echo "::error::Brak sekretów podpisu. Dodaj JODA_KEYSTORE_BASE64, JODA_KEYSTORE_PASSWORD, JODA_KEY_ALIAS i JODA_KEY_PASSWORD w GitHub Actions Secrets."
-            exit 1
-          fi
-          STORE_FILE="$RUNNER_TEMP/joda-release.jks"
-          printf '%s' "$JODA_KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
-          keytool -list -keystore "$STORE_FILE" -storepass "$JODA_KEYSTORE_PASSWORD" -alias "$JODA_KEY_ALIAS" >/dev/null
-          chmod 600 "$STORE_FILE"
-          {
-            echo "JODA_KEYSTORE_FILE=$STORE_FILE"
-            echo "JODA_KEYSTORE_PASSWORD=$JODA_KEYSTORE_PASSWORD"
-            echo "JODA_KEY_ALIAS=$JODA_KEY_ALIAS"
-            echo "JODA_KEY_PASSWORD=$JODA_KEY_PASSWORD"
-          } >> "$GITHUB_ENV"
-          python3 - <<'PY'
+          if [[ -n "${JODA_KEYSTORE_BASE64:-}" && -n "${JODA_KEYSTORE_PASSWORD:-}" && -n "${JODA_KEY_ALIAS:-}" && -n "${JODA_KEY_PASSWORD:-}" ]]; then
+            STORE_FILE="$RUNNER_TEMP/joda-release.jks"
+            printf '%s' "$JODA_KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
+            keytool -list -keystore "$STORE_FILE" -storepass "$JODA_KEYSTORE_PASSWORD" -alias "$JODA_KEY_ALIAS" >/dev/null
+            chmod 600 "$STORE_FILE"
+            {
+              echo "JODA_KEYSTORE_FILE=$STORE_FILE"
+              echo "JODA_KEYSTORE_PASSWORD=$JODA_KEYSTORE_PASSWORD"
+              echo "JODA_KEY_ALIAS=$JODA_KEY_ALIAS"
+              echo "JODA_KEY_PASSWORD=$JODA_KEY_PASSWORD"
+              echo "JODA_PERSISTENT_SIGNING=true"
+            } >> "$GITHUB_ENV"
+            python3 - <<'PY'
           import os
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
@@ -4877,6 +4875,10 @@ jobs:
               p.write_text(s)
           print("Stały prywatny podpis JODY skonfigurowany.")
           PY
+          else
+            echo "::warning::Brak kompletu sekretów — buduję wyłącznie diagnostyczny APK z tymczasowym podpisem. NIE INSTALOWAĆ jako aktualizacji."
+            echo "JODA_PERSISTENT_SIGNING=false" >> "$GITHUB_ENV"
+          fi
 
       - name: Build debug APK
         run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
