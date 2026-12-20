@@ -4676,74 +4676,62 @@ jobs:
           KOTLIN
 
           python3 - <<'PY'
-          import os
+          import os, re
           from pathlib import Path
 
           src = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
           wake = src / "WakeWordService.kt"
           s = wake.read_text()
 
-          # Apply audio enhancement by line anchors; tolerate source indentation changes.
-          import re
-          wake = src / "WakeWordService.kt"
-          s = wake.read_text()
+          # The final workflow generates a single continuous Vosk loop with
+          # variables named wake/command and localRecorder. Patch that actual
+          # implementation, not the obsolete earlier service template.
+          required = [
+              "var wake: Recognizer? = null",
+              "var command: Recognizer? = null",
+              "val localRecorder = createRecorder()",
+              "recorder = localRecorder",
+              "val count = localRecorder.read(buffer, 0, buffer.size)",
+              "try { recorder?.stop() } catch (_: Exception) {}"
+          ]
+          for marker in required:
+              if marker not in s:
+                  raise SystemExit("Brak kotwicy w finalnym WakeWordService: " + marker)
 
-          def add_after(pattern, insertion, count=1):
-              global s
-              s2, n = re.subn(pattern, lambda m: m.group(0) + "\n" + insertion(m) if callable(insertion) else m.group(0) + "\n" + insertion, s, count=count, flags=re.MULTILINE)
-              if n != count: raise SystemExit("Nie znaleziono kotwicy audio: " + pattern)
-              s = s2
+          if "var enhancer: JodaAudioEnhancer? = null" not in s:
+              s = s.replace("var command: Recognizer? = null",
+                            "var command: Recognizer? = null\n                  var enhancer: JodaAudioEnhancer? = null", 1)
+          if "enhancer = JodaAudioEnhancer(localRecorder.audioSessionId)" not in s:
+              s = s.replace("recorder = localRecorder",
+                            "recorder = localRecorder\n                      enhancer = JodaAudioEnhancer(localRecorder.audioSessionId)", 1)
+          if "enhancer?.process(buffer, count)" not in s:
+              s = s.replace("val count = localRecorder.read(buffer, 0, buffer.size)",
+                            "val count = localRecorder.read(buffer, 0, buffer.size)\n                          if (count > 0) enhancer?.process(buffer, count)", 1)
+          if "enhancer?.release()" not in s:
+              s = s.replace("try { recorder?.stop() } catch (_: Exception) {}",
+                            "try { enhancer?.release() } catch (_: Exception) {}\n                      try { recorder?.stop() } catch (_: Exception) {}", 1)
 
-          # Always-on wake-word microphone.
-          add_after(r"^(\s*)var recognizer: Recognizer\? = null$",
-                    lambda m: m.group(1) + "var enhancer: JodaAudioEnhancer? = null")
-          add_after(r"^(\s*)audioRecord = recorder$",
-                    lambda m: m.group(1) + "enhancer = JodaAudioEnhancer(recorder.audioSessionId)")
-          add_after(r"^(\s*)val count = recorder.read\(buffer, 0, buffer.size\)$",
-                    lambda m: m.group(1) + "if (count > 0) enhancer?.process(buffer, count)")
-          add_after(r"^(\s*)try \{ recognizer\?\.close\(\) \} catch \(_:\s*Exception\) \{\}$",
-                    lambda m: m.group(1) + "try { enhancer?.release() } catch (_: Exception) {}")
-
-          # Spoken command microphone.
-          add_after(r"^(\s*)var commandRecognizer: Recognizer\? = null$",
-                    lambda m: m.group(1) + "var enhancer: JodaAudioEnhancer? = null")
-          # Use the second audioRecord assignment (the first belongs to wake-word).
-          matches = list(re.finditer(r"(?m)^(\s*)audioRecord = recorder$", s))
-          if len(matches) < 2: raise SystemExit("Nie znaleziono przypisania mikrofonu polecenia")
-          m = matches[1]
-          line = m.group(0)
-          s = s[:m.end()] + "\n" + m.group(1) + "enhancer = JodaAudioEnhancer(recorder!!.audioSessionId)" + s[m.end():]
-          add_after(r"^(\s*)val n = recorder.read\(buffer, 0, buffer.size\)$",
-                    lambda m: m.group(1) + "enhancer?.process(buffer, n)")
-          if "if (rms > 140.0)" not in s: raise SystemExit("Nie znaleziono progu głośności polecenia")
-          s = s.replace("if (rms > 140.0)", "if (rms > 75.0)", 1)
-          if "SystemClock.elapsedRealtime() - startedAt < 45000" not in s:
-              raise SystemExit("Nie znaleziono limitu czasu polecenia")
-          s = s.replace("SystemClock.elapsedRealtime() - startedAt < 45000",
-                        "SystemClock.elapsedRealtime() - startedAt < 60000", 1)
-          if "now - lastVoiceAt > 3000" not in s: raise SystemExit("Nie znaleziono limitu ciszy")
-          s = s.replace("now - lastVoiceAt > 3000", "now - lastVoiceAt > 4200", 1)
-          add_after(r"^(\s*)try \{ recorder\?\.stop\(\) \} catch \(_:\s*Exception\) \{\}$",
-                    lambda m: m.group(1) + "try { enhancer?.release() } catch (_: Exception) {}")
-
-          # Accept common Polish ASR spellings of the wake word.
-          s = s.replace(
-              'return words.any { it == "joda" || it == "yoda" || it == "darek" }',
-              'return words.any { it in setOf("joda", "yoda", "jodo", "jota", "ioda", "joga", "darek") }',
-              1
-          )
-          s = s.replace(
-              'private const val WAKE_WORD_GRAMMAR = """["joda", "yoda", "hej joda", "halo joda", "darek", "hej darek", "[unk]"]"""',
-              'private const val WAKE_WORD_GRAMMAR = """["joda", "yoda", "jodo", "jota", "ioda", "joga", "hej joda", "halo joda", "hej jodo", "darek", "hej darek", "[unk]"]"""',
-              1
-          )
+          # Quiet speech thresholds and a more natural pause/utterance window.
+          for old, new in [
+              ("if (rms > 180.0)", "if (rms > 85.0)"),
+              ("if (rms > 100.0)", "if (rms > 50.0)"),
+              ("&& rms > 180.0", "&& rms > 85.0"),
+              ("now - commandStarted > 18000", "now - commandStarted > 45000"),
+              ("now - lastVoice > 1400", "now - lastVoice > 3000")
+          ]:
+              if old not in s:
+                  raise SystemExit("Nie znaleziono progu/limitu audio: " + old)
+              s = s.replace(old, new, 1)
           wake.write_text(s)
 
-          # Improve intent recognition for natural Polish phrasing and ASR transcription variants.
+          # More tolerant Polish command routing and memory extraction.
           core = src / "DarekCore.kt"
           c = core.read_text()
-          start = c.index("              fun detectIntent(message: String): Intent {")
-          end = c.index("              /** Returns a local response", start)
+          signature = "fun detectIntent(message: String): Intent {"
+          if signature not in c:
+              raise SystemExit("Nie znaleziono detectIntent w DarekCore")
+          start = c.rfind("\n", 0, c.index(signature)) + 1
+          end = c.index("/** Returns a local response", c.index(signature))
           detect = """              fun detectIntent(message: String): Intent {
                   val q = normalize(message)
                   return when {
@@ -4765,14 +4753,16 @@ jobs:
           """
           c = c[:start] + detect + c[end:]
 
-          old = """                          val value = message.substringAfter(' ').trim()
+          old_value = """val value = message.substringAfter(' ').trim()
                               .removePrefix("że ").removePrefix("ze ").trim()"""
-          new = """                          val value = extractMemoryPayload(message)"""
-          if old not in c: raise SystemExit("Nie znaleziono wydobywania treści zapamiętywanej")
-          c = c.replace(old, new, 1)
-
-          marker = "              private fun readMemory(): List<MemoryItem> {"
-          helper = """              private fun extractMemoryPayload(message: String): String {
+          if old_value in c:
+              c = c.replace(old_value, "val value = extractMemoryPayload(message)", 1)
+          elif "extractMemoryPayload(message)" not in c:
+              raise SystemExit("Nie znaleziono miejsca wydobywania treści pamięci")
+          if "private fun extractMemoryPayload(message: String)" not in c:
+              marker = "              private fun readMemory(): List<MemoryItem> {"
+              if marker not in c: raise SystemExit("Nie znaleziono miejsca na parser pamięci")
+              helper = """              private fun extractMemoryPayload(message: String): String {
                   val prefixes = listOf("zapisz w pamięci", "zapisz w pamieci", "dodaj do pamięci",
                       "dodaj do pamieci", "zapamiętaj", "zapamietaj", "pamiętaj", "pamietaj",
                       "nie zapomnij", "zanotuj", "zapisz")
@@ -4780,28 +4770,27 @@ jobs:
                   val prefix = prefixes.firstOrNull { normalized.startsWith(normalize(it)) }
                   var value = if (prefix != null) message.drop(prefix.length) else message.substringAfter(' ', "")
                   value = value.trim().trimStart(',', ':', ';', '-', ' ')
-                  value = value.replace(Regex("^(że|ze)\\\\s+", RegexOption.IGNORE_CASE), "").trim()
-                  return value
+                  return value.replace(Regex("^(że|ze)\\\\s+", RegexOption.IGNORE_CASE), "").trim()
               }
 
           """
-          if marker not in c: raise SystemExit("Nie znaleziono miejsca na parser pamięci")
-          c = c.replace(marker, helper + marker, 1)
+              c = c.replace(marker, helper + marker, 1)
 
-          old = """              private fun normalize(value: String): String =
-                  value.lowercase(Locale.ROOT).replace(Regex("\\\\s+"), " ").trim()"""
-          new = """              private fun normalize(value: String): String =
+          old_norm = """private fun normalize(value: String): String =
+                  value.lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()"""
+          new_norm = """private fun normalize(value: String): String =
                   value.lowercase(Locale("pl", "PL"))
                       .replace('ą', 'a').replace('ć', 'c').replace('ę', 'e')
                       .replace('ł', 'l').replace('ń', 'n').replace('ó', 'o')
                       .replace('ś', 's').replace('ź', 'z').replace('ż', 'z')
                       .replace(Regex("[^a-z0-9 ]"), " ")
-                      .replace(Regex("\\\\s+"), " ").trim()"""
-          if old not in c: raise SystemExit("Nie znaleziono normalizacji języka polskiego")
-          c = c.replace(old, new, 1)
+                      .replace(Regex("\\s+"), " ").trim()"""
+          if old_norm in c:
+              c = c.replace(old_norm, new_norm, 1)
+          elif ".replace('ą', 'a')" not in c:
+              raise SystemExit("Nie znaleziono normalizacji polskich znaków")
 
-          # Give both online and local models explicit instructions for imperfect voice transcripts.
-          prompt_marker = """                  Nie obiecuj nieograniczonego dostępu do telefonu; korzystaj wyłącznie z nadanych uprawnień."""
+          prompt_marker = "Nie obiecuj nieograniczonego dostępu do telefonu; korzystaj wyłącznie z nadanych uprawnień."
           prompt_extra = prompt_marker + """
                   Rozumiej polecenia wypowiadane naturalnie, potocznie i nieidealnie: użytkownik może
                   robić pauzy, pomijać końcówki, używać skrótów lub mieć błędy transkrypcji.
@@ -4809,21 +4798,24 @@ jobs:
                   z kontekstu rozmowy; jeśli brakuje ważnego szczegółu, zadaj jedno krótkie pytanie.
                   Rozróżniaj prośbę o informację od polecenia wykonania działania. Nie twierdź,
                   że wykonałeś działanie na telefonie, jeśli odpowiedni mechanizm go nie potwierdził."""
-          if prompt_marker not in c: raise SystemExit("Nie znaleziono końca promptu asystenta")
-          c = c.replace(prompt_marker, prompt_extra, 1)
+          if prompt_marker in c:
+              c = c.replace(prompt_marker, prompt_extra, 1)
+          elif "Nie wymagaj sztywnej formuły polecenia." not in c:
+              raise SystemExit("Nie znaleziono końca promptu DarekCore")
           core.write_text(c)
 
-          # Confirm all generated-source changes before Gradle is invoked.
           checks = {
               "audio enhancer class": (src / "JodaAudioEnhancer.kt").exists(),
-              "wake-word enhancement": "enhancer?.process(buffer, count)" in wake.read_text(),
-              "command enhancement": "enhancer?.process(buffer, n)" in wake.read_text(),
-              "lower VAD threshold": "rms > 75.0" in wake.read_text(),
-              "longer command window": "< 60000" in wake.read_text(),
-              "phonetic wake variants": '"jodo"' in wake.read_text() and '"jota"' in wake.read_text(),
+              "enhancer attached to final Vosk recorder": "JodaAudioEnhancer(localRecorder.audioSessionId)" in wake.read_text(),
+              "enhanced Vosk frames": "enhancer?.process(buffer, count)" in wake.read_text(),
+              "enhancer released": "enhancer?.release()" in wake.read_text(),
+              "lower voice threshold": "rms > 85.0" in wake.read_text(),
+              "longer command window": "commandStarted > 45000" in wake.read_text(),
+              "longer natural pause": "lastVoice > 3000" in wake.read_text(),
+              "phonetic wake variants": '"joga"' in wake.read_text() and '"jota"' in wake.read_text(),
               "natural Polish intent parser": "extractMemoryPayload(message)" in core.read_text(),
               "accent-insensitive normalization": ".replace('ą', 'a')" in core.read_text(),
-              "voice transcript guidance": "Nie wymagaj sztywnej formuły polecenia." in core.read_text(),
+              "natural speech prompt": "Nie wymagaj sztywnej formuły polecenia." in core.read_text()
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
