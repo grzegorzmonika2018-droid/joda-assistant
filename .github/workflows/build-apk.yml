@@ -4688,7 +4688,9 @@ jobs:
           if not apk.is_file():
               raise SystemExit("Brak wynikowego APK")
           with zipfile.ZipFile(apk) as z:
-              dex = b"".join(z.read(n) for n in z.namelist() if n.startswith("classes") and n.endswith(".dex"))
+              names = z.namelist()
+              dex = b"".join(z.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
+              assets = b"".join(z.read(n) for n in names if n.startswith("assets/"))
           checks = {
               "autorski silnik narzędziowy JODA": b"JodaNativeEngine" in dex,
               "rozpoznawanie mowy Vosk": b"org/vosk/Recognizer" in dex,
@@ -4701,7 +4703,7 @@ jobs:
               "brak zewnętrznego API OpenAI": b"api.openai.com" not in dex,
               "brak klienta JodaOnlineAI": b"JodaOnlineAI" not in dex,
               "lokalny model Qwen3 bez API": b"Qwen3-1.7B" in dex,
-              "brak obcego modelu twarzy Ananya": b"ananya.glb" not in b"".join(z.read(n) for n in z.namelist() if n.startswith("assets/")),
+              "brak obcego modelu twarzy Ananya": b"ananya.glb" not in assets,
           }
           for label, ok in checks.items():
               print(("OK   " if ok else "FAIL ") + label)
