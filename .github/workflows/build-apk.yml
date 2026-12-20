@@ -4359,8 +4359,20 @@ jobs:
                           702 -> {
                               val raw = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
                                   ?: throw IllegalStateException("Nie można odczytać pliku kopii.")
-                              restoreMemoryBackup(JSONObject(raw))
-                              Toast.makeText(this, "Pamięć JODY została przywrócona.", Toast.LENGTH_LONG).show()
+                              val backup = JSONObject(raw)
+                              android.app.AlertDialog.Builder(this)
+                                  .setTitle("Przywrócić pamięć JODY?")
+                                  .setMessage("Przywrócenie zastąpi aktualną pamięć JODY danymi z wybranego pliku. Najpierw upewnij się, że masz kopię obecnych danych.")
+                                  .setNegativeButton("Anuluj", null)
+                                  .setPositiveButton("Przywróć") { _, _ ->
+                                      try {
+                                          restoreMemoryBackup(backup)
+                                          Toast.makeText(this, "Pamięć JODY została przywrócona.", Toast.LENGTH_LONG).show()
+                                      } catch (e: Exception) {
+                                          Toast.makeText(this, "Błąd przywracania: " + (e.message ?: "nieznany błąd"), Toast.LENGTH_LONG).show()
+                                      }
+                                  }
+                                  .show()
                           }
                       }
                   } catch (e: Exception) {
