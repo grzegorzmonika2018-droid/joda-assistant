@@ -4560,7 +4560,8 @@ jobs:
               old = '''                  root.addView(title)
                   root.addView(ScrollView(this).apply { addView(details) },
                       LinearLayout.LayoutParams(-1, 0, 1f))
-                  root.addView(share)'''
+                  root.addView(share)
+                  root.addView(close)'''
               new = '''                  root.addView(title)
                   root.addView(ScrollView(this).apply { addView(details) },
                       LinearLayout.LayoutParams(-1, 0, 1f))
