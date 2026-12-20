@@ -4753,6 +4753,48 @@ jobs:
               s = s.replace("try { recorder?.stop() } catch (_: Exception) {}",
                             "try { enhancer?.release() } catch (_: Exception) {}\n                      try { recorder?.stop() } catch (_: Exception) {}", 1)
 
+          # Patch the FINAL continuous JODA listener (the earlier template is obsolete).
+          # These checks are deliberately scoped to audioLoop, so the audit cannot pass
+          # merely because an unused legacy service contains the feature.
+          final_start = s.find("private fun audioLoop()")
+          final_end = s.find("private fun isWake(", final_start)
+          if final_start < 0 or final_end < 0:
+              raise SystemExit("Nie znaleziono końcowej pętli audioLoop JODY")
+          final_loop = s[final_start:final_end]
+          if "var enhancer: JodaAudioEnhancer? = null" not in final_loop:
+              final_loop = final_loop.replace(
+                  "var command: Recognizer? = null",
+                  "var command: Recognizer? = null\\n                  var enhancer: JodaAudioEnhancer? = null", 1)
+          if "enhancer = JodaAudioEnhancer(localRecorder.audioSessionId)" not in final_loop:
+              final_loop = final_loop.replace(
+                  "recorder = localRecorder",
+                  "recorder = localRecorder\\n                      enhancer = JodaAudioEnhancer(localRecorder.audioSessionId)", 1)
+          if "enhancer?.process(buffer, count)" not in final_loop:
+              final_loop = final_loop.replace(
+                  "if (count == 0) continue",
+                  "if (count == 0) continue\\n                          enhancer?.process(buffer, count)", 1)
+          if "enhancer?.release()" not in final_loop:
+              final_loop = final_loop.replace(
+                  "try { recorder?.stop() } catch (_: Exception) {}",
+                  "try { enhancer?.release() } catch (_: Exception) {}\\n                      try { recorder?.stop() } catch (_: Exception) {}", 1)
+          # More sensitive quiet-speech gate and longer natural command window.
+          final_loop = final_loop.replace("rms > 180.0", "rms > 85.0")
+          final_loop = final_loop.replace("commandStarted > 18000", "commandStarted > 45000")
+          final_loop = final_loop.replace("lastVoice > 1400", "lastVoice > 3000")
+          required_final = [
+              "JodaAudioEnhancer(localRecorder.audioSessionId)",
+              "enhancer?.process(buffer, count)",
+              "enhancer?.release()",
+              "rms > 85.0",
+              "commandStarted > 45000",
+              "lastVoice > 3000"
+          ]
+          missing_final = [x for x in required_final if x not in final_loop]
+          if missing_final:
+              raise SystemExit("Końcowa pętla audio nie zawiera: " + ", ".join(missing_final))
+          s = s[:final_start] + final_loop + s[final_end:]
+          wake.write_text(s)
+
           # Quiet speech thresholds and a more natural pause/utterance window.
           # Idempotent: an earlier workflow step may already have raised one or more limits.
           for old, new in [
