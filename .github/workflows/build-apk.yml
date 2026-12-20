@@ -4023,11 +4023,11 @@ jobs:
               const THREE=Joda3D.THREE;
               status.textContent='JODA • THREE.JS OK';
               const GLTFLoader=Joda3D.GLTFLoader;
-              const scene=new THREE.Scene();scene.background=new THREE.Color(0x030b17);
+              const scene=new THREE.Scene();scene.background=null;
               const camera=new THREE.PerspectiveCamera(28,innerWidth/innerHeight,.1,100);
               camera.position.set(0,1.52,3.8);
               let renderer;
-              try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'high-performance'}); }
+              try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,premultipliedAlpha:false,powerPreference:'high-performance'}); }
               catch(error){fail('WEBGL NIEDOSTĘPNY',error);return;}
               renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
               renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
