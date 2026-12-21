@@ -3903,40 +3903,75 @@ jobs:
           print("Restored voice/model startup, guarded face-only transcript helpers and connected avatar mouth to TTS.")
           PY
 
-      - name: Attach animated JODA face without replacing the main UI
+      - name: Show JODA as a full-screen 3D voice assistant
         run: |
+          set -euo pipefail
           python3 - <<'PY'
           import os
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
-          if "private lateinit var jodaFace: JodaFaceView" not in s:
+          # The earlier generated dashboard remains in code only to initialize legacy
+          # state fields used by the voice/memory layer. It must not be the launch screen.
+          if "import android.webkit.WebView" not in s:
+              s = s.replace("package pl.joda.assistant",
+                            "package pl.joda.assistant\n\nimport android.webkit.WebView\nimport android.webkit.WebViewClient", 1)
+          if "private lateinit var jodaWebView: WebView" not in s:
               marker = "private lateinit var send: Button"
               if marker not in s:
-                  raise SystemExit("Nie znaleziono pola send w MainActivity")
-              s = s.replace(marker, marker + "\\n              private lateinit var jodaFace: JodaFaceView", 1)
-          # The native face must live inside the existing hero visual container.
-          # Never replace the complete conversation UI with the face view.
-          if "visual.addView(jodaFace" not in s:
-              target = "setContentView(outer)"
-              if target not in s:
-                  target = "setContentView(root)"
-              if target not in s:
-                  raise SystemExit("Nie znaleziono głównego setContentView w MainActivity")
-              attach = """jodaFace = JodaFaceView(this)
+                  raise SystemExit("Nie znaleziono pól MainActivity — nie nadpisuję nieznanej struktury.")
+              s = s.replace(marker, marker + "\n              private lateinit var jodaWebView: WebView", 1)
+          if "private lateinit var jodaFace: JodaFaceView" not in s:
+              marker = "private lateinit var send: Button"
+              s = s.replace(marker, marker + "\n              private lateinit var jodaFace: JodaFaceView", 1)
+          old = "setContentView(outer)"
+          if old not in s:
+              raise SystemExit("Nie znaleziono głównego widoku outer — przerwano zamiast tworzyć kolejny przypadkowy ekran.")
+          replacement = """jodaFace = JodaFaceView(this)
+                  jodaWebView = WebView(this).apply {
+                      settings.javaScriptEnabled = true
+                      settings.domStorageEnabled = true
+                      settings.allowFileAccess = true
+                      settings.allowContentAccess = true
+                      setBackgroundColor(android.graphics.Color.rgb(3, 6, 12))
+                      webViewClient = WebViewClient()
+                  }
                   window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                  window.decorView.systemUiVisibility = android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                  @Suppress("DEPRECATION")
+                  window.decorView.systemUiVisibility =
+                      android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                      android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                      android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
                       android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                  visual.removeAllViews()
-                  visual.addView(jodaFace, android.widget.FrameLayout.LayoutParams(dp(280), dp(280), Gravity.CENTER))
-                  """ + target
-              s = s.replace(target, attach, 1)
-          if "setContentView(jodaFace)" in s:
-              raise SystemExit("Wykryto błędne zastąpienie całego interfejsu twarzą JODY")
-          if "visual.addView(jodaFace" not in s or "setContentView(outer)" not in s:
-              raise SystemExit("Twarz JODY nie jest osadzona w pełnym interfejsie")
+                  setContentView(jodaWebView)
+                  jodaWebView.loadUrl("file:///android_asset/joda/index.html")"""
+          s = s.replace(old, replacement, 1)
+          # Offer the one-time large offline-model download explicitly; never download ~1 GB silently.
+          if "joda_model_prompted" not in s:
+              anchor = "ensureWakePermissionsAndStart()"
+              pos = s.find(anchor)
+              if pos < 0:
+                  raise SystemExit("Nie znaleziono startu usługi nasłuchu w onCreate.")
+              end = pos + len(anchor)
+              prompt = """
+                  if (!DarekLocalAI.isModelDownloaded(this) &&
+                      !prefs.getBoolean("joda_model_prompted", false)) {
+                      prefs.edit().putBoolean("joda_model_prompted", true).apply()
+                      Handler(Looper.getMainLooper()).postDelayed({
+                          if (!isFinishing && !DarekLocalAI.isModelDownloaded(this)) {
+                              AlertDialog.Builder(this)
+                                  .setTitle("Uruchom lokalne AI JODY")
+                                  .setMessage("Aby JODA rozumiała swobodne polecenia i odpowiadała bez internetu, trzeba jednorazowo pobrać model językowy (około 1 GB). Pobieranie wymaga Wi-Fi i wolnego miejsca. Czy pobrać teraz?")
+                                  .setPositiveButton("Pobierz model") { _, _ -> downloadLocalModel() }
+                                  .setNegativeButton("Nie teraz", null)
+                                  .show()
+                          }
+                      }, 4500L)
+                  }"""
+              s = s[:end] + prompt + s[end:]
           p.write_text(s)
-          print("PASS: JodaFaceView osadzony w pełnym interfejsie; rozmowa i przyciski zachowane.")
+          print("PASS: ekran startowy to pełnoekranowy WebView JODY 3D; brak panelu rozmowy/przycisków na ekranie głównym.")
+          print("PASS: usługa głosowa i pamięć pozostają w MainActivity; pobranie dużego modelu wymaga zgody użytkownika.")
           PY
 
       - name: Install genuine offline JODA 3D avatar
@@ -5002,24 +5037,29 @@ jobs:
               raise SystemExit("Kontrola tożsamości JODY nie przeszła.")
           PY
 
-      - name: Verify final JODA screen wiring and 3D camera
+      - name: Verify JODA full-screen voice-first wiring
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import os
           from pathlib import Path
-          root=Path(os.environ["PROJECT_DIR"])
-          main=(root/"app/src/main/java/pl/joda/assistant/MainActivity.kt").read_text()
-          html=(root/"app/src/main/assets/joda/index.html").read_text()
-          checks={
-              "pełny ekran rozmowy pozostaje głównym widokiem": "setContentView(outer)" in main,
-              "widok JODY jest osadzony w sekcji wizualnej": "visual.addView(jodaFace" in main,
-              "brak późniejszego zastąpienia aplikacji samą twarzą": "setContentView(jodaFace)" not in main,
-              "kamera awaryjnego rdzenia patrzy na środek": "camera.position.set(0,0,3.8);camera.lookAt(0,0,0);" in html,
-              "awaryjny rdzeń ma widoczny element": 'id="fallback-core"' in html,
+          root = Path(os.environ["PROJECT_DIR"])
+          main = (root / "app/src/main/java/pl/joda/assistant/MainActivity.kt").read_text()
+          html = (root / "app/src/main/assets/joda/index.html").read_text()
+          checks = {
+              "pełnoekranowy WebView JODY": 'setContentView(jodaWebView)' in main,
+              "lokalna scena 3D JODY": 'jodaWebView.loadUrl("file:///android_asset/joda/index.html")' in main,
+              "JavaScript w WebView": "settings.javaScriptEnabled = true" in main,
+              "brak pulpitu jako ekranu startowego": 'setContentView(outer)' not in main,
+              "automatyczny start usługi nasłuchu": "startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))" in main,
+              "jawna zgoda na pobranie dużego modelu": 'setPositiveButton("Pobierz model")' in main,
+              "silnik Three.js w zasobach": "Joda3D" in html and "WebGL" in html,
+              "brak wymuszonej obcej twarzy": 'data-avatar="__JODA_AVATAR_FILE__"' in html,
           }
-          for label,ok in checks.items(): print(("PASS " if ok else "FAIL ")+label)
-          if not all(checks.values()): raise SystemExit("Końcowa kontrola ekranu JODY nie przeszła.")
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola JODY nie przeszła — APK nie może zostać opublikowany.")
           PY
 
       - name: Configure fresh-install JODA APK signing
