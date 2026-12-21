@@ -5162,12 +5162,12 @@ jobs:
           from pathlib import Path
           manifest = Path(os.environ["PROJECT_DIR"]) / "app/src/main/AndroidManifest.xml"
           xml = manifest.read_text()
-          match = re.search(r'<activity\\b(?=[^>]*android:name=["\\']\\.MainActivity["\\'])[^>]*>.*?</activity>', xml, re.S)
+          match = re.search(r"<activity\b(?=[^>]*android:name=[\"']\.MainActivity[\"'])[^>]*>.*?</activity>", xml, re.S)
           if not match:
               raise SystemExit("Nie znaleziono aktywności MainActivity — nie można bezpiecznie ustawić JODA OS jako pulpitu.")
           block = match.group(0)
           if 'android:exported="true"' not in block:
-              block = re.sub(r'<activity\\b', '<activity android:exported="true"', block, count=1)
+              block = re.sub(r'<activity\b', '<activity android:exported="true"', block, count=1)
           if "android.intent.category.HOME" not in block:
               home_filter = """
                   <intent-filter>
@@ -5176,7 +5176,7 @@ jobs:
                       <category android:name="android.intent.category.DEFAULT" />
                   </intent-filter>
               """
-              block = block.replace("</activity>", home_filter + "\\n    </activity>")
+              block = block.replace("</activity>", home_filter + "\n    </activity>")
           xml = xml[:match.start()] + block + xml[match.end():]
           if "android.intent.category.HOME" not in xml or "android.intent.category.DEFAULT" not in block:
               raise SystemExit("Kontrola manifestu JODA OS nie przeszła.")
