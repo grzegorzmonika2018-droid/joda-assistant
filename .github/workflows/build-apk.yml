@@ -4952,8 +4952,6 @@ jobs:
           if "if (ttsSpeaking) continue" not in s:
               s = s.replace("if (count == 0) continue",
                             "if (count == 0) continue\n                          if (ttsSpeaking) continue", 1)
-          s = s.replace('updateNotification("JODA usłyszała hasło — powiedz polecenie")',
-                        'updateNotification("JODA usłyszała hasło — powiedz polecenie")\n                                      speak("Cześć Grzegorz, w czym mogę pomóc?")')
           old_speak = """if (ttsReady && tts != null) {
                           tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
                       } else {"""
@@ -4970,7 +4968,6 @@ jobs:
               "import android.speech.tts.UtteranceProgressListener",
               "@Volatile private var ttsSpeaking = false",
               "if (ttsSpeaking) continue",
-              "Cześć Grzegorz, w czym mogę pomóc?",
               "setOnUtteranceProgressListener(object : UtteranceProgressListener()",
               "val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH"
           ]
