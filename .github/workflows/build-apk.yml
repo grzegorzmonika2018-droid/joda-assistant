@@ -5166,6 +5166,93 @@ jobs:
               raise SystemExit("Kontrola tożsamości JODY nie przeszła.")
           PY
 
+      - name: Initialize the real offline AI engine and expose startup errors
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          ai = root / "DarekLocalAI.kt"
+          s = ai.read_text()
+          if "fun initialize(context: Context)" not in s:
+              marker = "              fun answer(context: Context, userMessage: String): String"
+              if marker not in s: raise SystemExit("Brak metody answer w DarekLocalAI")
+              method = """              /** Downloads are not enough: explicitly initialize the LiteRT engine and conversation. */
+              fun initialize(context: Context) = synchronized(lock) {
+                  val app = context.applicationContext
+                  val file = modelFile(app)
+                  require(isModelDownloaded(app)) { "Brak kompletnego pliku lokalnego modelu AI." }
+                  if (conversation == null || loadedPath != file.absolutePath) {
+                      closeLocked()
+                      val config = EngineConfig(
+                          modelPath = file.absolutePath,
+                          backend = Backend.CPU(),
+                          cacheDir = app.cacheDir.absolutePath
+                      )
+                      val created = Engine(config)
+                      created.initialize()
+                      engine = created
+                      val corePrompt = DarekCore(app).promptWithMemory()
+                      val brainPrompt = JodaBrain(app).enrich("Uruchomienie lokalnego silnika JODY")
+                      val system = corePrompt + "\\n\\n" + brainPrompt +
+                          "\\n\\nOdpowiadaj naturalną, poprawną polszczyzną."
+                      conversation = created.createConversation(
+                          ConversationConfig(systemInstruction = Contents.of(system))
+                      )
+                      loadedPath = file.absolutePath
+                  }
+              }
+
+          """
+              s = s.replace(marker, method + marker, 1)
+              ai.write_text(s)
+
+          main = root / "MainActivity.kt"
+          m = main.read_text()
+          download_block = """DarekLocalAI.download(this) { percent ->
+                              runOnUiThread { jodaFace.setStatus("POBIERAM MÓZG AI • " + percent + "%") }
+                          }
+                          runOnUiThread {"""
+          if download_block in m:
+              m = m.replace(download_block, """DarekLocalAI.download(this) { percent ->
+                              runOnUiThread { jodaFace.setStatus("POBIERAM MÓZG AI • " + percent + "%") }
+                          }
+                          runOnUiThread { jodaFace.setStatus("URUCHAMIAM SILNIK AI…") }
+                          DarekLocalAI.initialize(this)
+                          runOnUiThread {""", 1)
+          elif "DarekLocalAI.initialize(this)" not in m:
+              raise SystemExit("Nie znaleziono dokładnego bloku automatycznego pobierania w MainActivity")
+
+          old_catch = """} catch (e: Exception) {
+                          runOnUiThread { jodaFace.setStatus("BRAK POBRANIA AI • SPRAWDŹ INTERNET") }
+                      }"""
+          new_catch = """} catch (e: Exception) {
+                          val detail = (e.javaClass.simpleName + ": " + (e.message ?: "brak szczegółów")).take(90)
+                          runOnUiThread { jodaFace.setStatus("BŁĄD SILNIKA AI • " + detail) }
+                      }"""
+          if old_catch in m:
+              m = m.replace(old_catch, new_catch, 1)
+          elif "BŁĄD SILNIKA AI" not in m:
+              raise SystemExit("Nie znaleziono bloku obsługi błędu pobierania AI")
+
+          # Ensure the startup sequence actually invokes the downloader after the face exists.
+          start = m.find("override fun onCreate")
+          end = m.find("override fun onNewIntent", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Nie znaleziono onCreate w MainActivity")
+          block = m[start:end]
+          if "startAutomaticModelDownload()" not in block:
+              if "buildUi()" in block:
+                  block = block.replace("buildUi()", "buildUi()\\n                  startAutomaticModelDownload()", 1)
+              elif "ensureWakePermissionsAndStart()" in block:
+                  block = block.replace("ensureWakePermissionsAndStart()", "ensureWakePermissionsAndStart()\\n                  startAutomaticModelDownload()", 1)
+              else:
+                  raise SystemExit("Nie znaleziono bezpiecznego punktu startu dla automatycznego AI")
+              m = m[:start] + block + m[end:]
+          main.write_text(m)
+          print("AI startup now downloads, initializes LiteRT Engine + Conversation, and displays the actual failure.")
+          PY
+
       - name: Install JODA OS as Android home environment
         run: |
           set -euo pipefail
