@@ -4930,6 +4930,53 @@ jobs:
           s = s[:final_start] + final_loop + s[final_end:]
           wake.write_text(s)
 
+          # Do not let JODA transcribe its own spoken reply as the user's command.
+          s = wake.read_text()
+          if "import android.speech.tts.UtteranceProgressListener" not in s:
+              s = s.replace("import android.speech.tts.TextToSpeech",
+                            "import android.speech.tts.TextToSpeech\\n          import android.speech.tts.UtteranceProgressListener", 1)
+          if "@Volatile private var ttsSpeaking = false" not in s:
+              s = s.replace('@Volatile private var pendingSpeech = ""',
+                            '@Volatile private var pendingSpeech = ""\\n              @Volatile private var ttsSpeaking = false', 1)
+          listener_marker = "ttsReady = result >= TextToSpeech.LANG_AVAILABLE"
+          listener_code = listener_marker + """
+                          tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                              override fun onStart(utteranceId: String?) { ttsSpeaking = true }
+                              override fun onDone(utteranceId: String?) { ttsSpeaking = false }
+                              override fun onError(utteranceId: String?) { ttsSpeaking = false }
+                          })"""
+          if "setOnUtteranceProgressListener(object : UtteranceProgressListener()" not in s:
+              if listener_marker not in s: raise SystemExit("Brak inicjalizacji TTS w usłudze JODY")
+              s = s.replace(listener_marker, listener_code, 1)
+          if "if (ttsSpeaking) continue" not in s:
+              s = s.replace("if (count == 0) continue",
+                            "if (count == 0) continue\\n                          if (ttsSpeaking) continue", 1)
+          s = s.replace('updateNotification("JODA usłyszała hasło — powiedz polecenie")',
+                        'updateNotification("JODA usłyszała hasło — powiedz polecenie")\\n                                      speak("Cześć Grzegorz, w czym mogę pomóc?")')
+          old_speak = """if (ttsReady && tts != null) {
+                          tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
+                      } else {"""
+          new_speak = """if (ttsReady && tts != null) {
+                          ttsSpeaking = true
+                          val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
+                          if (result == TextToSpeech.ERROR) ttsSpeaking = false
+                      } else {"""
+          if old_speak in s:
+              s = s.replace(old_speak, new_speak, 1)
+          elif "val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH" not in s:
+              raise SystemExit("Nie znaleziono metody speak do zabezpieczenia przed echem")
+          required_tts = [
+              "import android.speech.tts.UtteranceProgressListener",
+              "@Volatile private var ttsSpeaking = false",
+              "if (ttsSpeaking) continue",
+              "Cześć Grzegorz, w czym mogę pomóc?",
+              "setOnUtteranceProgressListener(object : UtteranceProgressListener()",
+              "val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH"
+          ]
+          missing_tts = [item for item in required_tts if item not in s]
+          if missing_tts: raise SystemExit("Brak zabezpieczeń TTS: " + ", ".join(missing_tts))
+          wake.write_text(s)
+
           # More tolerant Polish command routing and memory extraction.
           core = src / "DarekCore.kt"
           c = core.read_text()
