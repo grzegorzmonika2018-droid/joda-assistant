@@ -80,7 +80,12 @@ set -a; source "$GITHUB_ENV"; set +a
 
 
 echo "===== Keep Android app identity and increment version for updates ====="
-export VERSION_CODE="${BITRISE_BUILD_NUMBER}"
+# GitHub Actions BUILD 269 was the last verified version. Continue above it on Bitrise,
+# otherwise Android rejects the APK as a version downgrade.
+if [[ ! "${BITRISE_BUILD_NUMBER}" =~ ^[0-9]+$ ]]; then
+  echo "ERROR: BITRISE_BUILD_NUMBER must be numeric." >&2; exit 1
+fi
+export VERSION_CODE="$((269 + BITRISE_BUILD_NUMBER))"
 python3 - <<'PY'
 import os, re
 from pathlib import Path
