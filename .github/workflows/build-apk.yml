@@ -4971,6 +4971,37 @@ jobs:
               raise SystemExit("Kontrola zmian obsługi mowy nie przeszła.")
           PY
 
+          echo "===== Finalize JODA identity in generated interface and local AI prompt ====="
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"])
+          main_path = root / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          core_path = root / "app/src/main/java/pl/joda/assistant/DarekCore.kt"
+          main = main_path.read_text()
+          core = core_path.read_text()
+          main = main.replace('addLine("Darek",', 'addLine("JODA",')
+          main = main.replace('addLine("Darka",', 'addLine("JODY",')
+          core = core.replace("Jesteś Darek —", "Jesteś JODA —")
+          core = core.replace("ustawienia pamięci Darka", "ustawienia pamięci JODY")
+          core = core.replace(
+              "Bądź życzliwym, męskim głosem Darka, ale nie udawaj człowieka ani nie twierdź,",
+              "Bądź życzliwą, naturalną asystentką JODY, ale nie udawaj człowieka ani nie twierdź,"
+          )
+          main_path.write_text(main)
+          core_path.write_text(core)
+          checks = {
+              "brak starej nazwy w etykietach rozmowy": 'addLine("Darek",' not in main and 'addLine("Darka",' not in main,
+              "lokalny model otrzymuje nazwę JODA": "Jesteś JODA —" in core,
+              "lokalny model ma spójną personę JODY": "asystentką JODY" in core,
+              "brak starej nazwy w instrukcji pamięci": "pamięci Darka" not in core,
+          }
+          for name, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + name)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola tożsamości JODY nie przeszła.")
+          PY
+
       - name: Verify final JODA screen wiring and 3D camera
         run: |
           set -euo pipefail
