@@ -4905,17 +4905,18 @@ jobs:
           final_loop = final_loop.replace("rms > 50.0", "rms > 35.0")
           final_loop = final_loop.replace("rms > 100.0", "rms > 35.0")
           final_loop = final_loop.replace("now - lastVoice > 3000", "now - lastVoice > 2500")
-          old_end = "if (now - commandStarted > 45000 || hasSpeech && now - lastVoice > 3000) {"
           new_end = """val noSpeechTimeout = commandText.isEmpty() && lastPartial.isBlank() && now - commandStarted > 10000
                               if (now - commandStarted > 45000 || noSpeechTimeout || hasSpeech && now - lastVoice > 2500) {"""
-          if old_end in final_loop:
-              final_loop = final_loop.replace(old_end, new_end, 1)
-          elif "val noSpeechTimeout =" not in final_loop:
-              # Also handle the original shorter timeout if a preceding patch did not apply.
-              old_end2 = "if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {"
-              if old_end2 not in final_loop:
-                  raise SystemExit("Nie znaleziono warunku końca wypowiedzi do poprawienia")
-              final_loop = final_loop.replace(old_end2, new_end, 1)
+          end_patterns = [
+              "if (now - commandStarted > 45000 || hasSpeech && now - lastVoice > 3000) {",
+              "if (now - commandStarted > 45000 || hasSpeech && now - lastVoice > 2500) {",
+              "if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {"
+          ]
+          if "val noSpeechTimeout =" not in final_loop:
+              matched_end = next((pattern for pattern in end_patterns if pattern in final_loop), None)
+              if matched_end is None:
+                  raise SystemExit("Nie znaleziono warunku końca wypowiedzi do poprawienia: " + repr([x for x in final_loop.splitlines() if "commandStarted" in x]))
+              final_loop = final_loop.replace(matched_end, new_end, 1)
           final_loop = final_loop.replace(
               'updateNotification("JODA przetwarza polecenie")',
               'updateNotification("Rozpoznano: " + spoken.take(70) + " — JODA odpowiada")', 1)
