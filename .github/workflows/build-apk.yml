@@ -3916,7 +3916,7 @@ jobs:
               marker = "package pl.joda.assistant"
               if marker not in s:
                   raise SystemExit("Nie znaleziono deklaracji pakietu MainActivity.")
-              s = s.replace(marker, marker + "\\n\\nimport android.app.AlertDialog", 1)
+              s = s.replace(marker, marker + chr(10) + chr(10) + "import android.app.AlertDialog", 1)
           # The earlier generated dashboard remains in code only to initialize legacy
           # state fields used by the voice/memory layer. It must not be the launch screen.
           if "import android.webkit.WebView" not in s:
