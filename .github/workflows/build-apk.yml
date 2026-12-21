@@ -5253,6 +5253,103 @@ jobs:
           print("AI startup now downloads, initializes LiteRT Engine + Conversation, and displays the actual failure.")
           PY
 
+      - name: Start the real local AI from the active JODA voice service
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          service = root / "WakeWordService.kt"
+          w = service.read_text()
+
+          # This is the final WakeWordService written by the workflow. Earlier
+          # download patches targeted an obsolete service and were overwritten.
+          if "private fun bootstrapLocalAi()" not in w:
+              anchor = '                  StorageService.unpack(this, "model", "joda-vosk-model",'
+              if anchor not in w:
+                  raise SystemExit("Nie znaleziono aktywnego startu Vosk w WakeWordService")
+              w = w.replace(anchor, "                  bootstrapLocalAi()\\n" + anchor, 1)
+              marker = "              private fun startAudioLoop() {"
+              if marker not in w:
+                  raise SystemExit("Nie znaleziono miejsca na bootstrap AI w WakeWordService")
+              method = """              private fun bootstrapLocalAi() {
+                  executor.execute {
+                      try {
+                          if (!DarekLocalAI.isModelDownloaded(this)) {
+                              updateNotification("JODA pobiera lokalny model AI — około 1 GB. Nie zamykaj aplikacji.")
+                              DarekLocalAI.download(this) { percent ->
+                                  updateNotification("JODA pobiera lokalne AI: " + percent + "%")
+                              }
+                          }
+                          updateNotification("JODA uruchamia właściwy silnik AI…")
+                          DarekLocalAI.initialize(this)
+                          updateNotification("JODA: lokalny silnik AI gotowy — działa offline")
+                          speak("Mój lokalny silnik AI jest gotowy.")
+                      } catch (e: Exception) {
+                          Log.e(TAG, "Nie udało się uruchomić lokalnego silnika AI", e)
+                          val detail = (e.javaClass.simpleName + ": " + (e.message ?: "brak szczegółów")).take(120)
+                          updateNotification("BŁĄD SILNIKA AI: " + detail)
+                          speak("Nie udało mi się uruchomić lokalnego silnika AI. " + detail)
+                      }
+                  }
+              }
+
+          """
+              w = w.replace(marker, method + marker, 1)
+
+          # The voice command path retries download/initialization if startup
+          # was offline or interrupted. The single-thread executor serializes it
+          # with bootstrap so two downloads cannot race.
+          old = """                          val reply = local ?: DarekLocalAI.answer(this, message)
+                          handler.post { speak(reply) }"""
+          new = """                          val reply = local ?: run {
+                              if (!DarekLocalAI.isModelDownloaded(this)) {
+                                  updateNotification("JODA ponawia pobieranie lokalnego modelu AI")
+                                  DarekLocalAI.download(this) { percent ->
+                                      updateNotification("JODA pobiera lokalne AI: " + percent + "%")
+                                  }
+                              }
+                              updateNotification("JODA uruchamia lokalny silnik AI")
+                              DarekLocalAI.initialize(this)
+                              DarekLocalAI.answer(this, message)
+                          }
+                          handler.post { speak(reply) }"""
+          if old in w:
+              w = w.replace(old, new, 1)
+          elif "DarekLocalAI.initialize(this)" not in w:
+              raise SystemExit("Nie znaleziono końcowej ścieżki odpowiedzi AI w aktywnej usłudze")
+          service.write_text(w)
+
+          # Remove the old delayed consent dialog. JODA is voice-first and
+          # starts one controlled download from its foreground service.
+          main = root / "MainActivity.kt"
+          m = main.read_text()
+          target = "if (!isFinishing && !DarekLocalAI.isModelDownloaded(this))"
+          while target in m:
+              t = m.index(target)
+              start = m.rfind("Handler(Looper.getMainLooper()).postDelayed({", 0, t)
+              end = m.find("}, 4500L)", t)
+              if start < 0 or end < 0:
+                  raise SystemExit("Znaleziono dialog pobierania AI, ale nie można bezpiecznie usunąć całego bloku")
+              m = m[:start] + m[end + len("}, 4500L)"):]
+          m = re.sub(r"(?m)^\\s*startAutomaticModelDownload\\(\\)\\s*$\\n?", "", m)
+          main.write_text(m)
+
+          checks = {
+              "bootstrap w finalnej usłudze głosowej": "private fun bootstrapLocalAi()" in w and "bootstrapLocalAi()" in w,
+              "pobieranie modelu przed uruchomieniem": w.index("DarekLocalAI.download(this)") < w.index("DarekLocalAI.initialize(this)"),
+              "jawna inicjalizacja LiteRT": "DarekLocalAI.initialize(this)" in w,
+              "status błędu silnika": "BŁĄD SILNIKA AI:" in w,
+              "ponowienie pobierania przy poleceniu": "JODA ponawia pobieranie lokalnego modelu AI" in w,
+              "brak starego dialogu pobierania": target not in m and "setPositiveButton(\\"Pobierz model\\")" not in m,
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola rzeczywistego startu lokalnego AI nie przeszła.")
+          PY
+
       - name: Install JODA OS as Android home environment
         run: |
           set -euo pipefail
