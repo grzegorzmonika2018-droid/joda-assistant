@@ -440,7 +440,19 @@ jobs:
                   voiceExecutor.execute {
                       try {
                           val local = DarekCore(this).handleLocalCommand(message)
-                          val reply = local ?: DarekLocalAI.answer(this, message)
+                          val reply = if (local != null) {
+                              local
+                          } else {
+                              if (!DarekLocalAI.isModelDownloaded(this)) {
+                                  updateNotification("JODA pobiera lokalny mózg AI — wymagane Wi-Fi i około 1 GB miejsca")
+                                  speakInBackground("Uruchamiam przygotowanie mojego lokalnego mózgu. Pobieram model AI. To może potrwać. Po zakończeniu odpowiem już lokalnie.")
+                                  DarekLocalAI.download(this) { percent ->
+                                      updateNotification("JODA pobiera lokalny mózg AI: " + percent + "%")
+                                  }
+                              }
+                              updateNotification("JODA uruchamia lokalny silnik AI")
+                              DarekLocalAI.answer(this, message)
+                          }
                           speakInBackground(reply)
                       } catch (e: Exception) { Log.e("DarekWake", "AI request failed", e); val detail = e.message?.take(180) ?: "brak szczegółów"; speakInBackground("Błąd lokalnego AI: " + detail) }
                   }
@@ -1037,10 +1049,10 @@ jobs:
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
           old = 'val key = Button(this).apply { text = "Ustaw AI / klucz API"; setOnClickListener { keyDialog() } }'
-          new = 'val model = Button(this).apply { text = if (DarekLocalAI.isModelDownloaded(this@MainActivity)) "Lokalne AI Darka: gotowe" else "Pobierz własne AI offline (ok. 932 MB)"; setOnClickListener { downloadLocalModel() } }'
-          if old not in s: raise SystemExit("Nie znaleziono przycisku Gemini w MainActivity")
+          new = 'val model = Button(this).apply { text = "Lokalne AI uruchamia się automatycznie"; isEnabled = false }'
+          if old not in s: raise SystemExit("Nie znaleziono starego przycisku Gemini w MainActivity")
           s = s.replace(old, new, 1)
-          s = s.replace('root.addView(input); root.addView(send); root.addView(mic); root.addView(key); root.addView(wake);', 'root.addView(input); root.addView(send); root.addView(mic); root.addView(model); root.addView(wake);', 1)
+          s = s.replace('root.addView(input); root.addView(send); root.addView(mic); root.addView(key); root.addView(wake);', 'root.addView(input); root.addView(send); root.addView(mic); root.addView(wake);', 1)
           marker = 'private fun askAi(message: String) {'
           method = '''              private fun downloadLocalModel() {
                   addLine("Darek", "Pobieram mocniejszy lokalny model Qwen3 1.7B. To jednorazowe pobieranie około 932 MB. Po pobraniu będę odpowiadał bez internetu.")
