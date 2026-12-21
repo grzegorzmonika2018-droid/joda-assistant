@@ -4934,10 +4934,10 @@ jobs:
           s = wake.read_text()
           if "import android.speech.tts.UtteranceProgressListener" not in s:
               s = s.replace("import android.speech.tts.TextToSpeech",
-                            "import android.speech.tts.TextToSpeech\\n          import android.speech.tts.UtteranceProgressListener", 1)
+                            "import android.speech.tts.TextToSpeech\n          import android.speech.tts.UtteranceProgressListener", 1)
           if "@Volatile private var ttsSpeaking = false" not in s:
               s = s.replace('@Volatile private var pendingSpeech = ""',
-                            '@Volatile private var pendingSpeech = ""\\n              @Volatile private var ttsSpeaking = false', 1)
+                            '@Volatile private var pendingSpeech = ""\n              @Volatile private var ttsSpeaking = false', 1)
           listener_marker = "ttsReady = result >= TextToSpeech.LANG_AVAILABLE"
           listener_code = listener_marker + """
                           tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -4950,9 +4950,9 @@ jobs:
               s = s.replace(listener_marker, listener_code, 1)
           if "if (ttsSpeaking) continue" not in s:
               s = s.replace("if (count == 0) continue",
-                            "if (count == 0) continue\\n                          if (ttsSpeaking) continue", 1)
+                            "if (count == 0) continue\n                          if (ttsSpeaking) continue", 1)
           s = s.replace('updateNotification("JODA usłyszała hasło — powiedz polecenie")',
-                        'updateNotification("JODA usłyszała hasło — powiedz polecenie")\\n                                      speak("Cześć Grzegorz, w czym mogę pomóc?")')
+                        'updateNotification("JODA usłyszała hasło — powiedz polecenie")\n                                      speak("Cześć Grzegorz, w czym mogę pomóc?")')
           old_speak = """if (ttsReady && tts != null) {
                           tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
                       } else {"""
