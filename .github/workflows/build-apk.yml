@@ -3937,7 +3937,6 @@ jobs:
                       webViewClient = WebViewClient()
                   }
                   window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                  @Suppress("DEPRECATION")
                   window.decorView.systemUiVisibility =
                       android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
                       android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
@@ -5054,7 +5053,7 @@ jobs:
               "automatyczny start usługi nasłuchu": "startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))" in main,
               "jawna zgoda na pobranie dużego modelu": 'setPositiveButton("Pobierz model")' in main,
               "silnik Three.js w zasobach": "Joda3D" in html and "WebGL" in html,
-              "brak wymuszonej obcej twarzy": 'data-avatar="__JODA_AVATAR_FILE__"' in html,
+              "brak wymuszonej obcej twarzy": ('data-avatar=""' in html or 'data-avatar="__JODA_AVATAR_FILE__"' in html) and "ananya.glb" not in html,
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
