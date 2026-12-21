@@ -5031,7 +5031,18 @@ jobs:
           echo "Tworzę samodzielny APK do świeżej instalacji. Nie wymaga sekretów podpisu GitHub."
 
       - name: Build debug APK
-        run: gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
+          for attempt in 1 2 3 4; do
+            echo "Gradle build — próba $attempt/4"
+            if gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 4 ]]; then
+              echo "Build nie powiódł się; odczekuję 30 sekund przed ponowieniem (np. limit Maven Central 429)."
+              sleep 30
+            fi
+          done
+          echo "Build nie powiódł się po 4 próbach." >&2
+          exit 1
 
       - name: Verify APK signing identity
         run: |
