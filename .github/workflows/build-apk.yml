@@ -1216,10 +1216,10 @@ jobs:
           p=root/"app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s=p.read_text()
           old='''val local = DarekCore(this).handleLocalCommand(message)
-                          val reply = local ?: DarekLocalAI.answer(this, message)'''
+                          val reply = if (local != null) {'''
           new='''val phone = DarekPhoneActions.handle(this, message)
                           val local = phone ?: DarekCore(this).handleLocalCommand(message)
-                          val reply = local ?: DarekLocalAI.answer(this, message)'''
+                          val reply = if (local != null) {'''
           if old not in s: raise SystemExit("Nie znaleziono wywołania lokalnego AI w WakeWordService")
           p.write_text(s.replace(old,new,1))
           PY
