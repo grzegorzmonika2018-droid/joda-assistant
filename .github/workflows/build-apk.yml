@@ -4865,6 +4865,71 @@ jobs:
                   raise SystemExit("Nie znaleziono ani starej, ani docelowej wartości audio: " + old)
           wake.write_text(s)
 
+          # Critical: VAD uses the raw microphone signal. AGC output is only sent to Vosk;
+          # otherwise quiet background noise is amplified and the command never ends.
+          s = wake.read_text()
+          final_start = s.find("private fun audioLoop()")
+          final_end = s.find("private fun isWake(", final_start)
+          if final_start < 0 or final_end < 0:
+              raise SystemExit("Nie znaleziono audioLoop podczas naprawy VAD")
+          final_loop = s[final_start:final_end]
+          read_line = "val count = localRecorder.read(buffer, 0, buffer.size)"
+          if read_line not in final_loop:
+              raise SystemExit("Nie znaleziono odczytu mikrofonu do obliczenia surowego RMS")
+          if "val rawRms =" not in final_loop:
+              raw_block = read_line + """
+                          val rawRms = if (count > 0) {
+                              var rawEnergy = 0.0
+                              for (i in 0 until count) {
+                                  val sample = buffer[i].toDouble()
+                                  rawEnergy += sample * sample
+                              }
+                              kotlin.math.sqrt(rawEnergy / count)
+                          } else 0.0"""
+              final_loop = final_loop.replace(read_line, raw_block, 1)
+          enhancer_pos = final_loop.find("enhancer?.process(buffer, count)")
+          raw_pos = final_loop.find("val rawRms =")
+          if enhancer_pos < 0 or raw_pos < 0 or enhancer_pos < raw_pos:
+              raise SystemExit("Wzmacnianie audio musi następować po pomiarze surowego sygnału")
+          frame_expr = "val frameRms = kotlin.math.sqrt(frameEnergy / count)"
+          if frame_expr in final_loop:
+              final_loop = final_loop.replace(frame_expr, "val frameRms = rawRms", 1)
+          elif "val frameRms = rawRms" not in final_loop:
+              raise SystemExit("Nie znaleziono pomiaru RMS dla diagnostyki mikrofonu")
+          command_expr = "val rms = kotlin.math.sqrt(energy / count)"
+          if command_expr in final_loop:
+              final_loop = final_loop.replace(command_expr, "val rms = rawRms", 1)
+          elif "val rms = rawRms" not in final_loop:
+              raise SystemExit("Nie znaleziono pomiaru RMS dla detekcji końca wypowiedzi")
+          final_loop = final_loop.replace("rms > 85.0", "rms > 45.0")
+          final_loop = final_loop.replace("rms > 50.0", "rms > 35.0")
+          final_loop = final_loop.replace("rms > 100.0", "rms > 35.0")
+          final_loop = final_loop.replace("now - lastVoice > 3000", "now - lastVoice > 2500")
+          old_end = "if (now - commandStarted > 45000 || hasSpeech && now - lastVoice > 3000) {"
+          new_end = """val noSpeechTimeout = commandText.isEmpty() && lastPartial.isBlank() && now - commandStarted > 10000
+                              if (now - commandStarted > 45000 || noSpeechTimeout || hasSpeech && now - lastVoice > 2500) {"""
+          if old_end in final_loop:
+              final_loop = final_loop.replace(old_end, new_end, 1)
+          elif "val noSpeechTimeout =" not in final_loop:
+              # Also handle the original shorter timeout if a preceding patch did not apply.
+              old_end2 = "if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {"
+              if old_end2 not in final_loop:
+                  raise SystemExit("Nie znaleziono warunku końca wypowiedzi do poprawienia")
+              final_loop = final_loop.replace(old_end2, new_end, 1)
+          final_loop = final_loop.replace(
+              'updateNotification("JODA przetwarza polecenie")',
+              'updateNotification("Rozpoznano: " + spoken.take(70) + " — JODA odpowiada")', 1)
+          required_vad = [
+              "val rawRms =", "val frameRms = rawRms", "val rms = rawRms",
+              "rms > 45.0", "rms > 35.0", "val noSpeechTimeout =",
+              'updateNotification("Rozpoznano: " + spoken.take(70)'
+          ]
+          missing_vad = [item for item in required_vad if item not in final_loop]
+          if missing_vad:
+              raise SystemExit("Brak wymaganych poprawek VAD: " + ", ".join(missing_vad))
+          s = s[:final_start] + final_loop + s[final_end:]
+          wake.write_text(s)
+
           # More tolerant Polish command routing and memory extraction.
           core = src / "DarekCore.kt"
           c = core.read_text()
@@ -4995,9 +5060,11 @@ jobs:
               "enhancer attached to final Vosk recorder": "JodaAudioEnhancer(localRecorder.audioSessionId)" in wake.read_text(),
               "enhanced Vosk frames": "enhancer?.process(buffer, count)" in wake.read_text(),
               "enhancer released": "enhancer?.release()" in wake.read_text(),
-              "lower voice threshold": "rms > 85.0" in wake.read_text(),
+              "raw microphone level used for VAD": "val rawRms =" in wake.read_text() and "val rms = rawRms" in wake.read_text(),
+              "quiet voice threshold": "rms > 45.0" in wake.read_text(),
+              "recognized phrase shown in notification": 'updateNotification("Rozpoznano: " + spoken.take(70)' in wake.read_text(),
               "longer command window": "commandStarted > 45000" in wake.read_text(),
-              "longer natural pause": "lastVoice > 3000" in wake.read_text(),
+              "natural pause uses raw RMS": "lastVoice > 2500" in wake.read_text(),
               "phonetic wake variants": '"joga"' in wake.read_text() and '"jota"' in wake.read_text(),
               "natural Polish intent parser": "extractMemoryPayload(message)" in core.read_text(),
               "accent-insensitive normalization": ".replace('ą', 'a')" in core.read_text(),
