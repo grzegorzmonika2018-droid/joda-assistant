@@ -80,12 +80,11 @@ set -a; source "$GITHUB_ENV"; set +a
 
 
 echo "===== Keep Android app identity and increment version for updates ====="
-# GitHub Actions BUILD 269 was the last verified version. Continue above it on Bitrise,
-# otherwise Android rejects the APK as a version downgrade.
+# GitHub Actions BUILD 271 is the latest published version. Bitrise must start above it.
 if [[ ! "${BITRISE_BUILD_NUMBER}" =~ ^[0-9]+$ ]]; then
   echo "ERROR: BITRISE_BUILD_NUMBER must be numeric." >&2; exit 1
 fi
-export VERSION_CODE="$((269 + BITRISE_BUILD_NUMBER))"
+export VERSION_CODE="$((271 + BITRISE_BUILD_NUMBER))"
 python3 - <<'PY'
 import os, re
 from pathlib import Path
@@ -5091,6 +5090,9 @@ PY
 
 set -a; source "$GITHUB_ENV"; set +a
 
+
+echo "===== Build JODA APK ====="
+gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug
 
 echo "===== Configure fresh-install JODA APK signing ====="
 {
