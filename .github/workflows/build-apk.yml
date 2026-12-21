@@ -5031,6 +5031,7 @@ jobs:
           echo "Tworzę samodzielny APK do świeżej instalacji. Nie wymaga sekretów podpisu GitHub."
 
       - name: Build debug APK
+        run: |
           for attempt in 1 2 3 4; do
             echo "Gradle build — próba $attempt/4"
             if gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug; then
