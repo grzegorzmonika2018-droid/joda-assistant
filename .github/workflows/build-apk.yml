@@ -3911,9 +3911,12 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
           s = p.read_text()
-          # Keep the Android framework dialog import after all later code-generation patches.
+          # Add the dialog import independently of the original Activity import style.
           if "import android.app.AlertDialog" not in s:
-              s = s.replace("import android.app.Activity", "import android.app.Activity\\nimport android.app.AlertDialog", 1)
+              marker = "package pl.joda.assistant"
+              if marker not in s:
+                  raise SystemExit("Nie znaleziono deklaracji pakietu MainActivity.")
+              s = s.replace(marker, marker + "\\n\\nimport android.app.AlertDialog", 1)
           # The earlier generated dashboard remains in code only to initialize legacy
           # state fields used by the voice/memory layer. It must not be the launch screen.
           if "import android.webkit.WebView" not in s:
