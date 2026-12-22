@@ -898,7 +898,6 @@ jobs:
 
               fun memoryForContext(limit: Int = 12): List<MemoryItem> =
                   readMemory().takeLast(limit.coerceIn(0, 100))
-
               fun systemPrompt(): String = """
                   Jesteś Darek — prywatny, osobisty asystent tego użytkownika, a nie bezosobowy chatbot.
                   Zawsze rozmawiaj po polsku, naturalnie, po koleżeńsku, konkretnie i bez lania wody.
@@ -1797,8 +1796,7 @@ jobs:
                       return JodaLearning(appContext).saveRule(rule)
                   }
           ''', 1)
-              prompt = re.search(r'(return systemPrompt\(\)\s*\+\s*"\\\\n\\\\nPRYWATNY KONTEKST[^\\n]*\n)', s)
-              if prompt:
+              prompt = re.search(r'(return systemPrompt\(\)\s*\+\s*"\\\\n\\\\nPRYWATNY KONTEKST[^\\n]*\n)', s)              if prompt:
                   line = prompt.group(1)
                   s = s.replace(line, line.rstrip("\n") + ' + "\\\\n\\\\n" + JodaLearning(appContext).contextText()\n', 1)
               else:
@@ -2697,8 +2695,7 @@ jobs:
               t = t.replace("Pobierz własne AI offline (ok. 932 MB)", "JODA NATIVE • OFFLINE")
               t = t.replace("downloadLocalModel() }", "showNativeStatus() }")
               # Remove the old model downloader so no Qwen download path remains in the APK.
-              if p.name == "MainActivity.kt" and "private fun downloadLocalModel()" in t:
-                  start = t.find("private fun downloadLocalModel()")
+              if p.name == "MainActivity.kt" and "private fun downloadLocalModel()" in t:                  start = t.find("private fun downloadLocalModel()")
                   brace = t.find("{", start)
                   depth = 0
                   end = None
@@ -3597,8 +3594,7 @@ jobs:
                   }
                   canvas.drawRect(0f,0f,w,h,glow)
                   val s = min(w/420f,h/780f)
-                  canvas.save()
-                  canvas.translate((w-420*s)/2f,(h-780*s)/2f)
+                  canvas.save()                  canvas.translate((w-420*s)/2f,(h-780*s)/2f)
                   canvas.scale(s,s)
                   val drift = sin(phase*2*Math.PI).toFloat()*2.2f
                   canvas.save()
@@ -4497,8 +4493,7 @@ jobs:
                               "stringSet" -> if (value is JSONArray) {
                                   val set = mutableSetOf<String>()
                                   for (i in 0 until value.length()) if (!value.isNull(i)) set.add(value.getString(i))
-                                  editor.putStringSet(key, set)
-                              }
+                                  editor.putStringSet(key, set)                              }
                           }
                       }
                       editor.apply()
@@ -5440,6 +5435,76 @@ jobs:
             echo "JODA_ARTIFACT_NAME=JODA-APK-FRESH-INSTALL"
           } >> "$GITHUB_ENV"
           echo "Tworzę samodzielny APK do świeżej instalacji. Nie wymaga sekretów podpisu GitHub."
+
+      - name: Fix TTS microphone lock after JODA speaks
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          if "@Volatile private var ttsSpeaking = false" not in s:
+              raise SystemExit("Brak pola ttsSpeaking w usłudze JODY")
+          # The earlier wake-prompt listener existed, so the echo-suppression
+          # patch skipped installing reply completion callbacks. That left
+          # ttsSpeaking=true forever after the first spoken answer.
+          start = s.find("tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener()")
+          if start < 0:
+              raise SystemExit("Brak aktywnego listenera TTS")
+          brace = s.find("{", start)
+          depth = 0
+          end = None
+          for i in range(brace, len(s)):
+              if s[i] == "{":
+                  depth += 1
+              elif s[i] == "}":
+                  depth -= 1
+                  if depth == 0:
+                      end = i + 1
+                      break
+          if end is None:
+              raise SystemExit("Nie można bezpiecznie odczytać listenera TTS")
+          block = s[start:end]
+          # Keep the wake-prompt handoff and also release the microphone lock
+          # after every utterance, including normal assistant replies.
+          block = block.replace(
+              "override fun onStart(utteranceId: String?) {}",
+              "override fun onStart(utteranceId: String?) { ttsSpeaking = true }"
+          )
+          block = block.replace(
+              "override fun onDone(utteranceId: String?) {",
+              "override fun onDone(utteranceId: String?) {\n                                  ttsSpeaking = false"
+          )
+          block = block.replace(
+              "override fun onError(utteranceId: String?) {",
+              "override fun onError(utteranceId: String?) {\n                                  ttsSpeaking = false"
+          )
+          block = block.replace(
+              "override fun onError(utteranceId: String?, errorCode: Int) {",
+              "override fun onError(utteranceId: String?, errorCode: Int) {\n                                  ttsSpeaking = false"
+          )
+          required = [
+              "override fun onStart(utteranceId: String?) { ttsSpeaking = true }",
+              "override fun onDone(utteranceId: String?) {\n                                  ttsSpeaking = false",
+              "override fun onError(utteranceId: String?) {\n                                  ttsSpeaking = false",
+              'if (utteranceId == "joda_wake_prompt")'
+          ]
+          missing = [x for x in required if x not in block]
+          if missing:
+              raise SystemExit("Listener TTS nie ma wymaganych callbacków: " + repr(missing))
+          s = s[:start] + block + s[end:]
+          # Fail the build unless the lock is released on both successful and failed speech.
+          loop_start = s.find("private fun audioLoop()")
+          loop_end = s.find("private fun isWake(", loop_start)
+          loop = s[loop_start:loop_end]
+          if "if (ttsSpeaking) continue" not in loop:
+              raise SystemExit("Brak blokady echa w pętli mikrofonu")
+          if "ttsSpeaking = false" not in block:
+              raise SystemExit("Brak zwolnienia blokady mikrofonu po TTS")
+          p.write_text(s)
+          print("PASS: TTS kończy mowę i zwalnia mikrofon; JODA może ponownie słuchać po odpowiedzi.")
+          PY
 
       - name: Build debug APK
         run: |
