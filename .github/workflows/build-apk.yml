@@ -1369,7 +1369,6 @@ jobs:
           import android.media.MediaRecorder
           import android.os.*
           import android.speech.tts.TextToSpeech
-          import android.speech.tts.UtteranceProgressListener
           import android.util.Log
           import org.json.JSONObject
           import org.vosk.Model
@@ -1391,8 +1390,6 @@ jobs:
               @Volatile private var commandRequested = false
               @Volatile private var lastError = ""
               @Volatile private var pendingSpeech = ""
-              @Volatile private var ttsSpeaking = false
-              @Volatile private var ttsFinishedAt = 0L
 
               override fun onCreate() {
                   super.onCreate()
@@ -1405,17 +1402,6 @@ jobs:
                       if (status == TextToSpeech.SUCCESS) {
                           val result = tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED
                           ttsReady = result >= TextToSpeech.LANG_AVAILABLE
-                          tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                              override fun onStart(utteranceId: String?) { ttsSpeaking = true }
-                              override fun onDone(utteranceId: String?) {
-                                  ttsSpeaking = false
-                                  ttsFinishedAt = SystemClock.elapsedRealtime()
-                              }
-                              override fun onError(utteranceId: String?) {
-                                  ttsSpeaking = false
-                                  ttsFinishedAt = SystemClock.elapsedRealtime()
-                              }
-                          })
                           if (ttsReady && pendingSpeech.isNotBlank()) {
                               val queued = pendingSpeech
                               pendingSpeech = ""
@@ -1492,12 +1478,6 @@ jobs:
                           if (count < 0) throw IllegalStateException("Błąd odczytu mikrofonu: $count")
                           if (count == 0) continue
                           val now = SystemClock.elapsedRealtime()
-                          if (ttsSpeaking) continue // Nigdy nie rozpoznawaj własnego głosu JODY.
-                          if (commandMode && ttsFinishedAt > commandStarted) {
-                              commandStarted = ttsFinishedAt
-                              lastVoice = ttsFinishedAt
-                              ttsFinishedAt = 0L
-                          }
                           // Diagnostyka: odróżnia ciszę/brak sygnału od problemu rozpoznawania słów.
                           var frameEnergy = 0.0
                           for (i in 0 until count) frameEnergy += buffer[i].toDouble() * buffer[i].toDouble()
@@ -1535,7 +1515,6 @@ jobs:
                                       command?.close()
                                       command = Recognizer(activeModel, 16000.0f)
                                       updateNotification("JODA usłyszała hasło — powiedz polecenie")
-                                      speak("Cześć Grzegorz, słucham.")
                                   }
                               } else {
                                   val partial = JSONObject(wake.partialResult).optString("partial", "")
@@ -4981,22 +4960,17 @@ jobs:
               s = s.replace("if (count == 0) continue",
                             "if (count == 0) continue\n                          if (ttsSpeaking) continue", 1)
           old_speak = """if (ttsReady && tts != null) {
-                          ttsSpeaking = true
-                          tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
-                      } else {"""
-          original_speak = """if (ttsReady && tts != null) {
                           tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
                       } else {"""
           new_speak = """if (ttsReady && tts != null) {
+                          ttsSpeaking = true
                           val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
                           if (result == TextToSpeech.ERROR) ttsSpeaking = false
                       } else {"""
           if old_speak in s:
               s = s.replace(old_speak, new_speak, 1)
-          elif original_speak in s:
-              s = s.replace(original_speak, new_speak, 1)
           elif "val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH" not in s:
-              raise SystemExit("Nie znaleziono wariantu metody speak do zabezpieczenia przed echem")
+              raise SystemExit("Nie znaleziono metody speak do zabezpieczenia przed echem")
           required_tts = [
               "import android.speech.tts.UtteranceProgressListener",
               "@Volatile private var ttsSpeaking = false",
@@ -5702,85 +5676,6 @@ jobs:
               p.write_text(s)
           if "jodaPersistent" not in p.read_text():
               raise SystemExit("Nie udało się przypiąć trwałego podpisu JODA.")
-          PY
-
-      - name: Add microphone source fallback for Samsung devices
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
-          s = p.read_text()
-          old = """                      val localRecorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
-                          AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 16384))
-                      if (localRecorder.state != AudioRecord.STATE_INITIALIZED)
-                          throw IllegalStateException("Android nie zainicjalizował mikrofonu")
-                      recorder = localRecorder
-                      localRecorder.startRecording()"""
-          new = """                      val localRecorder = createJodaRecorder(min)
-                      recorder = localRecorder"""
-          if old not in s:
-              raise SystemExit("Nie znaleziono dokładnego bloku tworzenia mikrofonu; przerwano bez zmian.")
-          s = s.replace(old, new, 1)
-          if "private fun createJodaRecorder(minBuffer: Int): AudioRecord" not in s:
-              marker = "              private fun startAudioLoop() {"
-              method = '''              private fun createJodaRecorder(minBuffer: Int): AudioRecord {
-                  val sources = intArrayOf(
-                      MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                      MediaRecorder.AudioSource.MIC,
-                      MediaRecorder.AudioSource.DEFAULT
-                  )
-                  var lastError: Exception? = null
-                  for (source in sources) {
-                      var candidate: AudioRecord? = null
-                      try {
-                          candidate = AudioRecord(
-                              source,
-                              16000,
-                              AudioFormat.CHANNEL_IN_MONO,
-                              AudioFormat.ENCODING_PCM_16BIT,
-                              maxOf(minBuffer * 4, 16384)
-                          )
-                          if (candidate.state != AudioRecord.STATE_INITIALIZED) {
-                              throw IllegalStateException("AudioRecord nie został zainicjalizowany dla źródła $source")
-                          }
-                          candidate.startRecording()
-                          if (candidate.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-                              throw IllegalStateException("Android nie rozpoczął nagrywania dla źródła $source")
-                          }
-                          Log.i(TAG, "Mikrofon JODY uruchomiony; źródło audio=$source")
-                          return candidate
-                      } catch (e: Exception) {
-                          lastError = e
-                          Log.w(TAG, "Nie działa źródło mikrofonu $source; próbuję następne", e)
-                          try { candidate?.stop() } catch (_: Exception) {}
-                          try { candidate?.release() } catch (_: Exception) {}
-                      }
-                  }
-                  throw IllegalStateException(
-                      "Nie udało się uruchomić mikrofonu w żadnym trybie Androida.",
-                      lastError
-                  )
-              }
-
-'''
-              if marker not in s:
-                  raise SystemExit("Nie znaleziono miejsca na funkcję awaryjnego mikrofonu.")
-              s = s.replace(marker, method + marker, 1)
-          checks = {
-              "VOICE_RECOGNITION first": "MediaRecorder.AudioSource.VOICE_RECOGNITION" in s,
-              "MIC fallback": "MediaRecorder.AudioSource.MIC" in s,
-              "DEFAULT fallback": "MediaRecorder.AudioSource.DEFAULT" in s,
-              "recording state validated": "candidate.recordingState != AudioRecord.RECORDSTATE_RECORDING" in s,
-              "old single-source construction removed": old not in s,
-              "fallback diagnostics": "próbuję następne" in s,
-          }
-          for label, ok in checks.items():
-              print(("PASS " if ok else "FAIL ") + label)
-          if not all(checks.values()):
-              raise SystemExit("Audyt awaryjnego mikrofonu nie przeszedł.")
-          p.write_text(s)
           PY
 
       - name: Build debug APK
