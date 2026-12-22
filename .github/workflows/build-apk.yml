@@ -5400,15 +5400,208 @@ jobs:
               if not match: raise SystemExit("Missing Vosk loop timing anchor")
               indent = match.group(1)
               s = s[:match.end()] + "\n" + indent + "var ignoreCommandUntil = 0L" + s[match.end():]
-          old = '                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")'
-          new = '''                                      ignoreCommandUntil = now + 1700L
-                                      Log.i(TAG, "Wake word detected; entering command mode")
-                                      updateNotification("JODA usłyszała hasło — słucham")
-                                      speak("Słucham, Grzegorz.")'''
-          count = s.count(old)
-          if count != 2:
-              raise SystemExit("Expected exactly two wake detection branches, found " + str(count))
-          s = s.replace(old, new)
+          import re
+          pattern = re.compile(r'(?m)^(\\s*)updateNotification\\("JODA usłyszała hasło — powiedz polecenie"\\)\\s*
+          old = '''                          } else {
+                              var energy = 0.0
+                              for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()'''
+          new = '''                          } else {
+                              // Discard the wake acknowledgement from the microphone input.
+                              if (now < ignoreCommandUntil) continue
+                              var energy = 0.0
+                              for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()'''
+          if s.count(old) != 1: raise SystemExit("Missing unique command-mode audio block")
+          s = s.replace(old, new, 1)
+
+          # Samsung devices can expose VOICE_RECOGNITION but fail to deliver usable
+          # frames. Try MIC and DEFAULT as safe fallbacks before giving up.
+          old = '''                      val localRecorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                          AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 16384))
+                      if (localRecorder.state != AudioRecord.STATE_INITIALIZED)
+                          throw IllegalStateException("Android nie zainicjalizował mikrofonu")
+                      recorder = localRecorder
+                      localRecorder.startRecording()'''
+          new = '''                      val localRecorder = createRecorder()
+                      recorder = localRecorder'''
+          if s.count(old) != 1: raise SystemExit("Missing unique AudioRecord creation block")
+          s = s.replace(old, new, 1)
+          insert_before = "              private fun isWake(value: String): Boolean {"
+          helper = '''              private fun createRecorder(): AudioRecord {
+                  val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                  if (min <= 0) throw IllegalStateException("Android zwrócił nieprawidłowy bufor mikrofonu: " + min)
+                  val sources = intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT)
+                  var last = "brak dostępnego źródła audio"
+                  for (source in sources) {
+                      var candidate: AudioRecord? = null
+                      try {
+                          candidate = AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 16384))
+                          if (candidate.state != AudioRecord.STATE_INITIALIZED) {
+                              last = "źródło " + source + " nie zostało zainicjalizowane"
+                              candidate.release()
+                              continue
+                          }
+                          candidate.startRecording()
+                          if (candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                              Log.i(TAG, "Microphone recording started with source=" + source)
+                              return candidate
+                          }
+                          last = "źródło " + source + " nie rozpoczęło nagrywania"
+                          candidate.release()
+                      } catch (e: Exception) {
+                          last = e.message ?: "błąd uruchamiania AudioRecord"
+                          try { candidate?.release() } catch (_: Exception) {}
+                      }
+                  }
+                  throw IllegalStateException("Nie udało się uruchomić mikrofonu: " + last)
+              }
+
+          '''
+          if insert_before not in s: raise SystemExit("Missing isWake insertion point")
+          if "private fun createRecorder(): AudioRecord" not in s:
+              s = s.replace(insert_before, helper + insert_before, 1)
+          wake.write_text(s)
+
+          main = root / "MainActivity.kt"
+          m = main.read_text()
+          if "private fun startAutomaticModelDownload()" not in m:
+              raise SystemExit("Automatic local AI downloader is missing")
+          if "private lateinit var jodaFace: JodaFaceView" not in m:
+              raise SystemExit("JodaFaceView is not initialized in MainActivity")
+          old = """                  buildUi()
+                  addLine("Darek", "Cześć! Jestem Darek. Przygotowuję nasłuchiwanie hasła.")
+                  ensureWakePermissionsAndStart()"""
+          new = """                  buildUi()
+                  startAutomaticModelDownload()
+                  addLine("JODA", "Uruchamiam lokalny mózg i nasłuch polskiej mowy.")
+                  ensureWakePermissionsAndStart()"""
+          if old not in m:
+              raise SystemExit("Could not safely connect AI startup to MainActivity.onCreate")
+          m = m.replace(old, new, 1)
+          main.write_text(m)
+          print("PASS: wake acknowledgement, microphone source fallback and automatic AI startup wired.")
+          PY
+
+      - name: Verify JODA full-screen voice-first wiring
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"])
+          main = (root / "app/src/main/java/pl/joda/assistant/MainActivity.kt").read_text()
+          html = (root / "app/src/main/assets/joda/index.html").read_text()
+          checks = {
+              "pełnoekranowy WebView JODY": "JodaFaceView" in main and "setContentView(jodaFace)" in main,
+              "lokalna strona portretu JODY": "https://appassets.androidplatform.net/assets/joda/index.html" in main or "JodaFaceView(this)" in main,
+              "JavaScript w WebView": "settings.javaScriptEnabled = true" in main or "settings.javaScriptEnabled = true" in (root / "app/src/main/java/pl/joda/assistant/JodaFaceView.kt").read_text(),
+              "brak pulpitu jako ekranu startowego": 'setContentView(outer)' not in main,
+              "automatyczny start usługi nasłuchu": "startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))" in main,
+              "brak wymuszonego dialogu pobierania modelu": 'setPositiveButton("Pobierz model")' not in main,
+              "animowany portret 2D": '<svg id="portrait"' in html and "@keyframes idle" in html and "@keyframes blink" in html,
+              "animacja mowy i status JODY": "window.jodaSpeaking" in html and "window.jodaStatus" in html and "JODA • GOTOWA, SŁUCHAM" in html,
+              "brak wymuszonego obcego modelu twarzy": "ananya.glb" not in html and 'aria-label="Animowany portret Jody"' in html,
+              "natywny mostek statusu portretu": "fun setSpeaking(value: Boolean)" in (root / "app/src/main/java/pl/joda/assistant/JodaFaceView.kt").read_text(),
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola JODY nie przeszła — APK nie może zostać opublikowany.")
+          PY
+
+      - name: Configure fresh-install JODA APK signing
+        run: |
+          {
+            echo "JODA_PERSISTENT_SIGNING=false"
+            echo "JODA_ARTIFACT_NAME=JODA-APK-FRESH-INSTALL"
+          } >> "$GITHUB_ENV"
+          echo "Tworzę samodzielny APK do świeżej instalacji. Nie wymaga sekretów podpisu GitHub."
+
+      - name: Build debug APK
+        run: |
+          for attempt in 1 2 3 4; do
+            echo "Gradle build — próba $attempt/4"
+          if gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug; then
+              exit 0
+            fi
+            if [[ "$attempt" -lt 4 ]]; then
+              echo "Build nie powiódł się; odczekuję 30 sekund przed ponowieniem (np. limit Maven Central 429)."
+              sleep 30
+            fi
+          done
+          echo "Build nie powiódł się po 4 próbach." >&2
+          exit 1
+
+      - name: Verify APK signing identity
+        run: |
+          set -euo pipefail
+          APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          if [[ "${JODA_PERSISTENT_SIGNING:-false}" != "true" ]]; then
+            echo "APK jest przeznaczony do świeżej instalacji. Jeśli istnieje wcześniejsza JODA z innym podpisem, trzeba ją najpierw odinstalować."
+          fi
+
+      - name: Audit JODA offline APK
+        run: |
+          python3 - <<'PY'
+          import os, zipfile, sys
+          from pathlib import Path
+          apk = Path(os.environ["PROJECT_DIR"]) / "app/build/outputs/apk/debug/app-debug.apk"
+          if not apk.is_file():
+              raise SystemExit("Brak wynikowego APK")
+          with zipfile.ZipFile(apk) as z:
+              names = z.namelist()
+              dex = b"".join(z.read(n) for n in names if n.startswith("classes") and n.endswith(".dex"))
+              assets = b"".join(z.read(n) for n in names if n.startswith("assets/"))
+          checks = {
+              "autorski silnik narzędziowy JODA": b"JodaNativeEngine" in dex,
+              "rozpoznawanie mowy Vosk": b"org/vosk/Recognizer" in dex,
+              "hasło JODA w modelu wybudzania": b"joda" in dex,
+              "wariant wymowy YODA": b"yoda" in dex,
+              "model językowy Qwen3": b"Qwen3-1.7B" in dex,
+              "silnik wnioskowania LiteRT-LM": b"litertlm" in dex,
+              "lokalne pobieranie modelu": b"downloadLocalModel" in dex,
+              "brak endpointu Gemini": b"generativelanguage.googleapis.com" not in dex,
+              "brak zewnętrznego API OpenAI": b"api.openai.com" not in dex,
+              "brak klienta JodaOnlineAI": b"JodaOnlineAI" not in dex,
+              "lokalny model Qwen3 bez API": b"Qwen3-1.7B" in dex,
+              "brak obcego modelu twarzy Ananya": b"ananya.glb" not in assets,
+          }
+          for label, ok in checks.items():
+              print(("OK   " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              sys.exit("Audyt APK nie przeszedł — artefakt nie zostanie opublikowany.")
+          print(f"Audyt zakończony. Rozmiar APK: {apk.stat().st_size:,} bajtów")
+          PY
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.JODA_ARTIFACT_NAME }}
+          path: source/**/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+# Rebuild with the continuous offline Vosk microphone listener.
+
+# Futuristic animated JODA core enabled.
+
+# Rebuild after adding JODA persistent fact memory.
+
+# Trigger build for independent JODA Native Engine v0.1.
+
+# Trigger JODA QUANTUM futuristic interface build.
+
+# Rebuild after correcting native engine integration.)
+          matches = list(pattern.finditer(s))
+          if len(matches) != 2:
+              raise SystemExit("Expected exactly two wake detection branches, found " + str(len(matches)))
+          def acknowledge(match):
+              indent = match.group(1)
+              return (indent + "ignoreCommandUntil = now + 1700L\\n" +
+                      indent + 'Log.i(TAG, "Wake word detected; entering command mode")\\n' +
+                      indent + 'updateNotification("JODA usłyszała hasło — słucham")\\n' +
+                      indent + 'speak("Słucham, Grzegorz.")')
+          s = pattern.sub(acknowledge, s)
           old = '''                          } else {
                               var energy = 0.0
                               for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()'''
