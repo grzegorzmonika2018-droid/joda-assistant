@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)                  }                  prefs.edit().putString("facts", kept.toString()).apply()                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."
-                      else "Nie znalazłem informacji do usunięcia."
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)                  }                  prefs.edit().putString("facts", kept.toString()).apply()                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."                      else "Nie znalazłem informacji do usunięcia."
               }
 
               fun clearFacts(): String {
@@ -3797,7 +3796,6 @@ jobs:
                   paint.strokeWidth = 3f                  for (i in 0..7) {
                       val x = 95f + i * 31f                      c.drawArc(RectF(x - 70f, 55f, x + 170f, 430f), 190f, 150f, false, paint)
                   }                  paint.style = Paint.Style.FILL
-
                   // face
                   paint.shader = android.graphics.LinearGradient(95f, 155f, 325f, 520f,
                       intArrayOf(0xFFE0FBFA.toInt(), 0xFF72B8C8.toInt(), 0xFF24536B.toInt()),
@@ -5242,53 +5240,39 @@ jobs:
               method = "\n".join(method_lines) + "\n"
               w = w.replace(marker, method + marker, 1)
 
-          # Keep the spoken-command executor independent from the long model bootstrap.
-          # Locate the actual final reply expression instead of assuming one historical template.
-          answer_start = w.find("private fun answer(message: String)")
+          # Rewrite the final answer() method as one known, auditable pipeline.
+          # The voice command executor must never perform a model download.
+          answer_start = w.find("private fun answer(message: String) {")
           speak_start = w.find("private fun speak(", answer_start)
           if answer_start < 0 or speak_start < 0:
               raise SystemExit("Brak granic końcowej metody answer() w WakeWordService")
-          answer_block = w[answer_start:speak_start]
-          answer_call = answer_block.find("DarekLocalAI.answer(this,")
-          reply_start = answer_block.rfind("val reply =", 0, answer_call)
-          if answer_call < 0 or reply_start < 0:
-              raise SystemExit("Nie znaleziono aktywnego wywołania lokalnego modelu w answer(): " +
-                               repr([line.strip() for line in answer_block.splitlines() if "DarekLocalAI" in line or "val reply" in line]))
-          native_start = answer_block.rfind("val native =", 0, reply_start)
-          native_line = None
-          if native_start >= 0:
-              native_end = answer_block.find("\n", native_start)
-              if native_end < 0:
-                  raise SystemExit("Nie można odczytać deklaracji native w answer()")
-              native_line = answer_block[native_start:native_end].strip()
-              route_offset = native_start
-              base_name = "native"
-          else:
-              route_offset = reply_start
-              base_name = "local"
-          handler_end = answer_block.find("handler.post { speak(reply) }", answer_call)
-          if handler_end < 0:
-              raise SystemExit("Brak przekazania odpowiedzi do syntezatora mowy")
-          handler_end += len("handler.post { speak(reply) }")
-          route_start = answer_start + route_offset
-          route_end = answer_start + handler_end
-          line_start = w.rfind("\n", 0, route_start) + 1
-          indent = w[line_start:route_start]
-          route_lines = []
-          if native_line is not None:
-              route_lines.append(native_line)
-          route_lines.extend([
-              "val reply = " + base_name + " ?: if (!DarekLocalAI.isModelDownloaded(this)) {",
-              "    if (!aiBootstrapRunning) bootstrapLocalAi()",
-              '    updateNotification("JODA przygotowuje lokalny model AI — polecenia lokalne nadal działają")',
-              '    "Mój lokalny model językowy jest jeszcze pobierany lub uruchamiany. Podstawowe polecenia lokalne pozostają dostępne."',
-              "} else {",
-              '    DarekLocalAI.answer(this, "To jest transkrypcja wypowiedzi głosowej z Vosk; może zawierać błędy rozpoznawania. Zinterpretuj ją ostrożnie: " + message)',
-              "}",
-              "handler.post { speak(reply) }"
-          ])
-          route_text = "\n".join(indent + line for line in route_lines)
-          w = w[:line_start] + route_text + w[route_end:]
+          method_line_start = w.rfind("\\n", 0, answer_start) + 1
+          speak_line_start = w.rfind("\\n", 0, speak_start) + 1
+          indent = w[method_line_start:answer_start]
+          method = """private fun answer(message: String) {
+              executor.execute {
+                  try {
+                      val phone = DarekPhoneActions.handle(this, message)
+                      val local = phone ?: DarekCore(this).handleLocalCommand(message)
+                      val native = local ?: JodaNativeEngine(this).respond(message)
+                      val reply = native ?: if (!DarekLocalAI.isModelDownloaded(this)) {
+                          if (!aiBootstrapRunning) bootstrapLocalAi()
+                          updateNotification("JODA przygotowuje lokalny model AI — polecenia lokalne nadal działają")
+                          "Mój lokalny model językowy jest jeszcze pobierany lub uruchamiany. Podstawowe polecenia lokalne pozostają dostępne."
+                      } else {
+                          DarekLocalAI.answer(this, "To jest transkrypcja wypowiedzi głosowej z Vosk; może zawierać błędy rozpoznawania. Zinterpretuj ją ostrożnie: " + message)
+                      }
+                      handler.post { speak(reply) }
+                  } catch (e: Exception) {
+                      Log.e(TAG, "Błąd lokalnego AI", e)
+                      handler.post {
+                          speak("Wystąpił błąd lokalnego asystenta: " + (e.message ?: "nieznany błąd").take(100))
+                      }
+                  }
+              }
+          }"""
+          method_text = "\\n".join(indent + line if line else "" for line in method.splitlines())
+          w = w[:method_line_start] + method_text + "\\n\\n" + w[speak_line_start:]
           # Shut down both queues independently when Android destroys the service.
           if "aiBootstrapExecutor.shutdownNow()" not in w:
               shutdown_anchor = "executor.shutdownNow()"
@@ -5322,6 +5306,7 @@ jobs:
               "bootstrap nie blokuje kolejki poleceń": "aiBootstrapExecutor.execute {" in w and "executor.execute {" in w,
               "odpowiedź głosowa działa podczas pobierania": "JODA przygotowuje lokalny model AI" in w,
               "pobieranie nie odbywa się w kolejce poleceń": "DarekLocalAI.download(this)" not in w[w.find("private fun answer(message: String)"):w.find("private fun speak(", w.find("private fun answer(message: String)"))],
+              "lokalne polecenia i AI mają osobne etapy": "DarekCore(this).handleLocalCommand(message)" in w and "JodaNativeEngine(this).respond(message)" in w,
               "jawna inicjalizacja LiteRT": "DarekLocalAI.initialize(this)" in w,
               "status błędu silnika": "BŁĄD SILNIKA AI:" in w,
               "lokalny model podłączony do poleceń głosowych": "DarekLocalAI.answer(this," in w,
