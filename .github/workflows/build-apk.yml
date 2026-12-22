@@ -5555,7 +5555,10 @@ jobs:
                                   }
                               }
           """
-              block = block.replace("\n                          })", "\n" + stop_callback + "                          })", 1)
+              listener_close = block.rfind("})")
+              if listener_close < 0:
+                  raise SystemExit("Nie znaleziono końca listenera TTS do dodania onStop")
+              block = block[:listener_close] + stop_callback + block[listener_close:]
           required = [
               "override fun onStart(utteranceId: String?) { ttsSpeaking = true }",
               "override fun onDone(utteranceId: String?) {\n                                  ttsSpeaking = false",
