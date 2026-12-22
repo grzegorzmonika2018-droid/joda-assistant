@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)
-                  }
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)                  }
                   prefs.edit().putString("facts", kept.toString()).apply()
                   return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."
                       else "Nie znalazłem informacji do usunięcia."
@@ -3797,8 +3796,7 @@ jobs:
                   // hair silhouette
                   paint.color = Color.rgb(7, 25, 42)                  c.drawOval(RectF(70f, 65f, 350f, 535f), paint)
                   paint.color = Color.rgb(25, 77, 99)                  paint.style = Paint.Style.STROKE
-                  paint.strokeWidth = 3f
-                  for (i in 0..7) {
+                  paint.strokeWidth = 3f                  for (i in 0..7) {
                       val x = 95f + i * 31f
                       c.drawArc(RectF(x - 70f, 55f, x + 170f, 430f), 190f, 150f, false, paint)
                   }
@@ -5306,7 +5304,7 @@ jobs:
                   raise SystemExit("Znaleziono dialog pobierania AI, ale nie można bezpiecznie usunąć całego bloku")
               m = m[:start] + m[end + len("}, 4500L)"):]
           # Remove only the standalone invocation; keep the unused method declaration intact.
-          m = "\\n".join(line for line in m.splitlines() if line.strip() != "startAutomaticModelDownload()") + "\\n"
+          m = "\n".join(line for line in m.splitlines() if line.strip() != "startAutomaticModelDownload()") + "\n"
           if any(line.strip() == "startAutomaticModelDownload()" for line in m.splitlines()):
               raise SystemExit("MainActivity nadal uruchamia drugi downloader modelu AI")
 
