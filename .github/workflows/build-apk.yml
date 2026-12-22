@@ -1369,6 +1369,7 @@ jobs:
           import android.media.MediaRecorder
           import android.os.*
           import android.speech.tts.TextToSpeech
+          import android.speech.tts.UtteranceProgressListener
           import android.util.Log
           import org.json.JSONObject
           import org.vosk.Model
@@ -1390,6 +1391,8 @@ jobs:
               @Volatile private var commandRequested = false
               @Volatile private var lastError = ""
               @Volatile private var pendingSpeech = ""
+              @Volatile private var ttsSpeaking = false
+              @Volatile private var ttsFinishedAt = 0L
 
               override fun onCreate() {
                   super.onCreate()
@@ -1402,6 +1405,17 @@ jobs:
                       if (status == TextToSpeech.SUCCESS) {
                           val result = tts?.setLanguage(Locale("pl", "PL")) ?: TextToSpeech.LANG_NOT_SUPPORTED
                           ttsReady = result >= TextToSpeech.LANG_AVAILABLE
+                          tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                              override fun onStart(utteranceId: String?) { ttsSpeaking = true }
+                              override fun onDone(utteranceId: String?) {
+                                  ttsSpeaking = false
+                                  ttsFinishedAt = SystemClock.elapsedRealtime()
+                              }
+                              override fun onError(utteranceId: String?) {
+                                  ttsSpeaking = false
+                                  ttsFinishedAt = SystemClock.elapsedRealtime()
+                              }
+                          })
                           if (ttsReady && pendingSpeech.isNotBlank()) {
                               val queued = pendingSpeech
                               pendingSpeech = ""
@@ -1478,6 +1492,12 @@ jobs:
                           if (count < 0) throw IllegalStateException("Błąd odczytu mikrofonu: $count")
                           if (count == 0) continue
                           val now = SystemClock.elapsedRealtime()
+                          if (ttsSpeaking) continue // Nigdy nie rozpoznawaj własnego głosu JODY.
+                          if (commandMode && ttsFinishedAt > commandStarted) {
+                              commandStarted = ttsFinishedAt
+                              lastVoice = ttsFinishedAt
+                              ttsFinishedAt = 0L
+                          }
                           // Diagnostyka: odróżnia ciszę/brak sygnału od problemu rozpoznawania słów.
                           var frameEnergy = 0.0
                           for (i in 0 until count) frameEnergy += buffer[i].toDouble() * buffer[i].toDouble()
@@ -1515,6 +1535,7 @@ jobs:
                                       command?.close()
                                       command = Recognizer(activeModel, 16000.0f)
                                       updateNotification("JODA usłyszała hasło — powiedz polecenie")
+                                      speak("Cześć Grzegorz, słucham.")
                                   }
                               } else {
                                   val partial = JSONObject(wake.partialResult).optString("partial", "")
@@ -4960,6 +4981,7 @@ jobs:
               s = s.replace("if (count == 0) continue",
                             "if (count == 0) continue\n                          if (ttsSpeaking) continue", 1)
           old_speak = """if (ttsReady && tts != null) {
+                          ttsSpeaking = true
                           tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
                       } else {"""
           new_speak = """if (ttsReady && tts != null) {
