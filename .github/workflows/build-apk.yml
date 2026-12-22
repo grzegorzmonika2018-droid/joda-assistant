@@ -5646,6 +5646,38 @@ jobs:
             echo "JODA_ARTIFACT_NAME=JODA-APK-UPGRADE-CANDIDATE"
           } >> "$GITHUB_ENV"
 
+      - name: Force Gradle debug build to use the persistent JODA keystore
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
+          s = p.read_text()
+          if "jodaPersistent" not in s:
+              s += """
+
+          android {
+              signingConfigs {
+                  create("jodaPersistent") {
+                      storeFile = file(System.getenv("HOME") + "/.android/debug.keystore")
+                      storePassword = "android"
+                      keyAlias = "androiddebugkey"
+                      keyPassword = "android"
+                  }
+              }
+              buildTypes {
+                  getByName("debug") {
+                      signingConfig = signingConfigs.getByName("jodaPersistent")
+                  }
+              }
+          }
+          """
+              p.write_text(s)
+          if "jodaPersistent" not in p.read_text():
+              raise SystemExit("Nie udało się przypiąć trwałego podpisu JODA.")
+          PY
+
       - name: Build debug APK
         run: |
           for attempt in 1 2 3 4; do
