@@ -5275,9 +5275,11 @@ jobs:
                   raise SystemExit("Nie znaleziono aktywnego startu Vosk w WakeWordService")
               indent = match.group(1)
               w = w[:match.start()] + indent + "bootstrapLocalAi()\\n" + w[match.start():]
-              marker = "              private fun startAudioLoop() {"
-              if marker not in w:
-                  raise SystemExit("Nie znaleziono miejsca na bootstrap AI w WakeWordService")
+              marker_match = re.search(r"(?m)^([ \\t]*)private fun startAudioLoop\\(\\) \\{", w)
+              if not marker_match:
+                  raise SystemExit("Nie znaleziono metody startAudioLoop w WakeWordService")
+              marker = marker_match.group(0)
+              method_indent = marker_match.group(1)
               method = """              private fun bootstrapLocalAi() {
                   executor.execute {
                       try {
@@ -5301,6 +5303,9 @@ jobs:
               }
 
           """
+              method_lines = method.splitlines()
+              method_lines = [method_indent + line[14:] if line.startswith("              ") else line for line in method_lines]
+              method = "\\n".join(method_lines) + "\\n"
               w = w.replace(marker, method + marker, 1)
 
           # The voice command path retries download/initialization if startup
