@@ -5433,13 +5433,9 @@ jobs:
               raise SystemExit("Kontrola JODY nie przeszła — APK nie może zostać opublikowany.")
           PY
 
-      - name: Configure fresh-install JODA APK signing
+      - name: Configure JODA APK artifact
         run: |
-          {
-            echo "JODA_PERSISTENT_SIGNING=false"
-            echo "JODA_ARTIFACT_NAME=JODA-APK-FRESH-INSTALL"
-          } >> "$GITHUB_ENV"
-          echo "Tworzę samodzielny APK do świeżej instalacji. Nie wymaga sekretów podpisu GitHub."
+          echo "JODA_ARTIFACT_NAME=JODA-APK-UPGRADE-CANDIDATE" >> "$GITHUB_ENV"
 
       - name: Fix TTS microphone lock after JODA speaks
         run: |
@@ -5571,6 +5567,25 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: joda-debug-keystore-v1
+
+      - name: Ensure persistent JODA signing key exists
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android"
+          KEYSTORE="$HOME/.android/debug.keystore"
+          if [[ ! -f "$KEYSTORE" ]]; then
+            echo "Cache nie zawiera klucza — tworzę go teraz, przed kompilacją."
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" -storetype JKS \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          keytool -list -keystore "$KEYSTORE" -storepass android -alias androiddebugkey
+          {
+            echo "JODA_PERSISTENT_SIGNING=true"
+            echo "JODA_ARTIFACT_NAME=JODA-APK-UPGRADE-CANDIDATE"
+          } >> "$GITHUB_ENV"
 
       - name: Build debug APK
         run: |
