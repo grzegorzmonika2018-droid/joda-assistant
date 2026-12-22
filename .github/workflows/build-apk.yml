@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)                  }                  prefs.edit().putString("facts", kept.toString()).apply()                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."                      else "Nie znalazłem informacji do usunięcia."
-              }
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)                  }                  prefs.edit().putString("facts", kept.toString()).apply()                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."                      else "Nie znalazłem informacji do usunięcia."              }
 
               fun clearFacts(): String {
                   prefs.edit().remove("facts").apply()
@@ -3797,8 +3796,7 @@ jobs:
                       val x = 95f + i * 31f                      c.drawArc(RectF(x - 70f, 55f, x + 170f, 430f), 190f, 150f, false, paint)
                   }                  paint.style = Paint.Style.FILL
                   // face
-                  paint.shader = android.graphics.LinearGradient(95f, 155f, 325f, 520f,
-                      intArrayOf(0xFFE0FBFA.toInt(), 0xFF72B8C8.toInt(), 0xFF24536B.toInt()),
+                  paint.shader = android.graphics.LinearGradient(95f, 155f, 325f, 520f,                      intArrayOf(0xFFE0FBFA.toInt(), 0xFF72B8C8.toInt(), 0xFF24536B.toInt()),
                       null, android.graphics.Shader.TileMode.CLAMP)
                   c.drawOval(RectF(94f, 115f, 326f, 535f), paint)
                   paint.shader = null
@@ -5246,8 +5244,8 @@ jobs:
           speak_start = w.find("private fun speak(", answer_start)
           if answer_start < 0 or speak_start < 0:
               raise SystemExit("Brak granic końcowej metody answer() w WakeWordService")
-          method_line_start = w.rfind("\\n", 0, answer_start) + 1
-          speak_line_start = w.rfind("\\n", 0, speak_start) + 1
+          method_line_start = w.rfind("\n", 0, answer_start) + 1
+          speak_line_start = w.rfind("\n", 0, speak_start) + 1
           indent = w[method_line_start:answer_start]
           method = """private fun answer(message: String) {
               executor.execute {
@@ -5271,8 +5269,8 @@ jobs:
                   }
               }
           }"""
-          method_text = "\\n".join(indent + line if line else "" for line in method.splitlines())
-          w = w[:method_line_start] + method_text + "\\n\\n" + w[speak_line_start:]
+          method_text = "\n".join(indent + line if line else "" for line in method.splitlines())
+          w = w[:method_line_start] + method_text + "\n\n" + w[speak_line_start:]
           # Shut down both queues independently when Android destroys the service.
           if "aiBootstrapExecutor.shutdownNow()" not in w:
               shutdown_anchor = "executor.shutdownNow()"
