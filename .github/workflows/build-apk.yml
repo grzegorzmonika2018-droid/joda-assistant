@@ -3119,12 +3119,43 @@ jobs:
               private var engine: Engine? = null
               private var conversation: Conversation? = null
               private var loadedPath: String? = null
+              // Cache only the verified file identity so the 1 GB hash is not recalculated per question.
+              private var verifiedModelFingerprint: String? = null
 
               fun modelFile(context: Context): File =
                   File(context.applicationContext.filesDir, MODEL_NAME)
 
-              fun isModelDownloaded(context: Context): Boolean =
-                  modelFile(context).let { it.exists() && it.length() >= MIN_MODEL_BYTES }
+              fun isModelDownloaded(context: Context): Boolean = synchronized(lock) {
+                  val file = modelFile(context)
+                  if (!file.isFile || file.length() < MIN_MODEL_BYTES) {
+                      verifiedModelFingerprint = null
+                      return@synchronized false
+                  }
+                  val fingerprint = file.absolutePath + ":" + file.length() + ":" + file.lastModified()
+                  if (verifiedModelFingerprint == fingerprint) return@synchronized true
+                  val digest = MessageDigest.getInstance("SHA-256")
+                  file.inputStream().buffered().use { input ->
+                      val buffer = ByteArray(1024 * 1024)
+                      while (true) {
+                          val count = input.read(buffer)
+                          if (count < 0) break
+                          digest.update(buffer, 0, count)
+                      }
+                  }
+                  val actual = digest.digest().joinToString("") { "%02x".format(it) }
+                  if (actual.equals(EXPECTED_SHA256, ignoreCase = true)) {
+                      verifiedModelFingerprint = fingerprint
+                      true
+                  } else {
+                      verifiedModelFingerprint = null
+                      // This is the app-private model cache, not user data. Remove only the
+                      // corrupt model so the resumable downloader can fetch a verified copy.
+                      if (!file.delete()) {
+                          throw IllegalStateException("Lokalny plik modelu jest uszkodzony i nie można go zastąpić.")
+                      }
+                      false
+                  }
+              }
 
               fun download(context: Context, onProgress: (Int) -> Unit = {}): Boolean {
                   val target = modelFile(context)
