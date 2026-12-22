@@ -5275,7 +5275,7 @@ jobs:
                   raise SystemExit("Nie znaleziono aktywnego startu Vosk w WakeWordService")
               indent = match.group(1)
               w = w[:match.start()] + indent + "bootstrapLocalAi()\\n" + w[match.start():]
-              marker_match = re.search(r"(?m)^([ \\t]*)private fun startAudioLoop\\(\\) \\{", w)
+              marker_match = re.search(r"(?m)^([ \t]*)private fun startAudioLoop\(\) \{", w)
               if not marker_match:
                   raise SystemExit("Nie znaleziono metody startAudioLoop w WakeWordService")
               marker = marker_match.group(0)
