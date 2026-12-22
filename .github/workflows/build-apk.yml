@@ -5351,7 +5351,7 @@ jobs:
               "pobieranie modelu przed uruchomieniem": w.index("DarekLocalAI.download(this)") < w.index("DarekLocalAI.initialize(this)"),
               "jawna inicjalizacja LiteRT": "DarekLocalAI.initialize(this)" in w,
               "status błędu silnika": "BŁĄD SILNIKA AI:" in w,
-              "ponowienie pobierania przy poleceniu": "JODA ponawia pobieranie lokalnego modelu AI" in w,
+              "lokalny model podłączony do poleceń głosowych": "DarekLocalAI.answer(this," in w,
               "brak starego dialogu pobierania": target not in m and "setPositiveButton(" not in m,
           }
           for label, ok in checks.items():
