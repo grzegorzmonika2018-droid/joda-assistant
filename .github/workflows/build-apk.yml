@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()
-                  val kept = JSONArray()
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()
                   var removed = 0
                   for (i in 0 until old.length()) {
                       val item = old.optJSONObject(i) ?: continue
@@ -3797,8 +3796,7 @@ jobs:
                       intArrayOf(0xFF12364B.toInt(), 0xFF69C9DB.toInt(), 0xFF10283B.toInt()),                      null, android.graphics.Shader.TileMode.CLAMP)
                   val shoulders = android.graphics.Path().apply {                      moveTo(165f, 475f); lineTo(255f, 475f); lineTo(280f, 545f)
                       cubicTo(340f, 560f, 390f, 600f, 410f, 665f)                      lineTo(410f, 700f); lineTo(10f, 700f); lineTo(10f, 665f)
-                      cubicTo(30f, 600f, 80f, 560f, 140f, 545f); close()
-                  }
+                      cubicTo(30f, 600f, 80f, 560f, 140f, 545f); close()                  }
                   c.drawPath(shoulders, paint)
                   paint.shader = null
 
@@ -5486,12 +5484,12 @@ jobs:
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
           if "private var jodaCpuWakeLock: PowerManager.WakeLock? = null" not in s:
-              m = re.search(r"(?m)^(\s*)class WakeWordService : Service\(\) \{", s)
+              m = re.search(r"(?m)^([ \\t]*)class WakeWordService : Service\(\) \{", s)
               if not m: raise SystemExit("Brak deklaracji WakeWordService")
               s = s[:m.end()] + "\n" + m.group(1) + "    private var jodaCpuWakeLock: PowerManager.WakeLock? = null" + s[m.end():]
           if "JODA:ContinuousVoiceWakeLock" not in s:
               # Acquire only after Android has accepted the microphone foreground service.
-              m = re.search(r"(?m)^(\s*)else startForeground\(NOTIFICATION_ID, n\)\s*$", s)
+              m = re.search(r"(?m)^([ \\t]*)else startForeground\(NOTIFICATION_ID, n\)\s*$", s)
               if not m: raise SystemExit("Brak końcowego startForeground w onCreate; nie zmieniam cyklu życia usługi.")
               indent = m.group(1)
               block = """
@@ -5506,7 +5504,7 @@ jobs:
           }"""
               s = s[:m.end()] + "\n" + "\n".join(indent + line if line else "" for line in block.strip("\n").splitlines()) + s[m.end():]
           if "jodaCpuWakeLock?.let { if (it.isHeld) it.release() }" not in s:
-              m = re.search(r"(?m)^(\s*)override fun onDestroy\(\) \{", s)
+              m = re.search(r"(?m)^([ \\t]*)override fun onDestroy\(\) \{", s)
               if not m: raise SystemExit("Brak onDestroy w WakeWordService")
               indent = m.group(1)
               release = """
