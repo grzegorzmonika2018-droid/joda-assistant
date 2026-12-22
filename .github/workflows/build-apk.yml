@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# Serialize builds so two runs cannot race while creating/saving the debug signing key.
+concurrency:
+  group: joda-apk-build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -5562,7 +5567,7 @@ jobs:
           PY
 
       - name: Restore persistent JODA debug signing identity
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: ~/.android/debug.keystore
           key: joda-debug-keystore-v1
@@ -5590,6 +5595,14 @@ jobs:
           if [[ "${JODA_PERSISTENT_SIGNING:-false}" != "true" ]]; then
             echo "APK jest przeznaczony do świeżej instalacji. Jeśli istnieje wcześniejsza JODA z innym podpisem, trzeba ją najpierw odinstalować."
           fi
+
+      - name: Save persistent JODA debug signing identity
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: joda-debug-keystore-v1
+
 
       - name: Audit JODA offline APK
         run: |
