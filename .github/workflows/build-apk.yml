@@ -1008,17 +1008,15 @@ jobs:
                       var copied = if (append) existing else 0L
                       if (total > 0L) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
                       connection.inputStream.use { input ->
-                          temp.outputStream().let { raw ->
-                              val stream = if (append) java.io.FileOutputStream(temp, true) else raw
-                              stream.buffered().use { output ->
-                                  val buffer = ByteArray(1024 * 1024)
-                                  while (true) {
-                                      val count = input.read(buffer)
-                                      if (count < 0) break
-                                      output.write(buffer, 0, count)
-                                      copied += count
-                                      if (total > 0L) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
-                                  }
+                          val stream = if (append) java.io.FileOutputStream(temp, true) else temp.outputStream()
+                          stream.buffered().use { output ->
+                              val buffer = ByteArray(1024 * 1024)
+                              while (true) {
+                                  val count = input.read(buffer)
+                                  if (count < 0) break
+                                  output.write(buffer, 0, count)
+                                  copied += count
+                                  if (total > 0L) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
                               }
                           }
                       }
