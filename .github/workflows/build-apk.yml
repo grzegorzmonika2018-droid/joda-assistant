@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()
-                  var removed = 0
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0
                   for (i in 0 until old.length()) {
                       val item = old.optJSONObject(i) ?: continue
                       if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)
@@ -3797,8 +3796,7 @@ jobs:
                   val shoulders = android.graphics.Path().apply {                      moveTo(165f, 475f); lineTo(255f, 475f); lineTo(280f, 545f)
                       cubicTo(340f, 560f, 390f, 600f, 410f, 665f)                      lineTo(410f, 700f); lineTo(10f, 700f); lineTo(10f, 665f)
                       cubicTo(30f, 600f, 80f, 560f, 140f, 545f); close()                  }
-                  c.drawPath(shoulders, paint)
-                  paint.shader = null
+                  c.drawPath(shoulders, paint)                  paint.shader = null
 
                   // hair silhouette
                   paint.color = Color.rgb(7, 25, 42)
@@ -5206,6 +5204,12 @@ jobs:
           # This is the final WakeWordService written by the workflow. Earlier
           # download patches targeted an obsolete service and were overwritten.
           if "private fun bootstrapLocalAi()" not in w:
+              # Never share the long model-download queue with voice command handling.
+              if "private val aiBootstrapExecutor = Executors.newSingleThreadExecutor()" not in w:
+                  anchor_executor = "private val executor = Executors.newSingleThreadExecutor()"
+                  if anchor_executor not in w:
+                      raise SystemExit("Brak głównego executora poleceń głosowych")
+                  w = w.replace(anchor_executor, anchor_executor + "\n              private val aiBootstrapExecutor = Executors.newSingleThreadExecutor()\n              @Volatile private var aiBootstrapRunning = false", 1)
               anchor = 'StorageService.unpack(this, "model", "joda-vosk-model",'
               match = re.search(r"(?m)^([ \\t]*)" + re.escape(anchor), w)
               if not match:
@@ -5218,23 +5222,28 @@ jobs:
               marker = marker_match.group(0)
               method_indent = marker_match.group(1)
               method = """              private fun bootstrapLocalAi() {
-                  executor.execute {
-                      try {
-                          if (!DarekLocalAI.isModelDownloaded(this)) {
-                              updateNotification("JODA pobiera lokalny model AI — około 1 GB. Nie zamykaj aplikacji.")
-                              DarekLocalAI.download(this) { percent ->
-                                  updateNotification("JODA pobiera lokalne AI: " + percent + "%")
+                  if (!aiBootstrapRunning) {
+                      aiBootstrapRunning = true
+                      aiBootstrapExecutor.execute {
+                          try {
+                              if (!DarekLocalAI.isModelDownloaded(this)) {
+                                  updateNotification("JODA pobiera lokalny model AI — około 1 GB. Polecenia lokalne pozostają aktywne.")
+                                  DarekLocalAI.download(this) { percent ->
+                                      updateNotification("JODA pobiera lokalne AI: " + percent + "%")
+                                  }
                               }
+                              updateNotification("JODA uruchamia właściwy silnik AI…")
+                              DarekLocalAI.initialize(this)
+                              updateNotification("JODA: lokalny silnik AI gotowy — działa offline")
+                              speak("Mój lokalny silnik AI jest gotowy.")
+                          } catch (e: Exception) {
+                              Log.e(TAG, "Nie udało się uruchomić lokalnego silnika AI", e)
+                              val detail = (e.javaClass.simpleName + ": " + (e.message ?: "brak szczegółów")).take(120)
+                              updateNotification("BŁĄD SILNIKA AI: " + detail)
+                              speak("Nie udało mi się uruchomić lokalnego silnika AI. " + detail)
+                          } finally {
+                              aiBootstrapRunning = false
                           }
-                          updateNotification("JODA uruchamia właściwy silnik AI…")
-                          DarekLocalAI.initialize(this)
-                          updateNotification("JODA: lokalny silnik AI gotowy — działa offline")
-                          speak("Mój lokalny silnik AI jest gotowy.")
-                      } catch (e: Exception) {
-                          Log.e(TAG, "Nie udało się uruchomić lokalnego silnika AI", e)
-                          val detail = (e.javaClass.simpleName + ": " + (e.message ?: "brak szczegółów")).take(120)
-                          updateNotification("BŁĄD SILNIKA AI: " + detail)
-                          speak("Nie udało mi się uruchomić lokalnego silnika AI. " + detail)
                       }
                   }
               }
@@ -5250,13 +5259,11 @@ jobs:
           # with bootstrap so two downloads cannot race.
           old = """                          val reply = local ?: DarekLocalAI.answer(this, message)
                           handler.post { speak(reply) }"""
-          new = """                          val reply = local ?: run {
-                              if (!DarekLocalAI.isModelDownloaded(this)) {
-                                  updateNotification("JODA ponawia pobieranie lokalnego modelu AI")
-                                  DarekLocalAI.download(this) { percent ->
-                                      updateNotification("JODA pobiera lokalne AI: " + percent + "%")
-                                  }
-                              }
+          new = """                          val reply = local ?: if (!DarekLocalAI.isModelDownloaded(this)) {
+                              if (!aiBootstrapRunning) bootstrapLocalAi()
+                              updateNotification("JODA przygotowuje lokalny model AI — polecenia lokalne nadal działają")
+                              "Mój lokalny model językowy jest jeszcze pobierany lub uruchamiany. Podstawowe polecenia lokalne pozostają dostępne."
+                          } else {
                               updateNotification("JODA uruchamia lokalny silnik AI")
                               DarekLocalAI.initialize(this)
                               DarekLocalAI.answer(this, message)
@@ -5266,6 +5273,12 @@ jobs:
               w = w.replace(old, new, 1)
           elif "DarekLocalAI.initialize(this)" not in w:
               raise SystemExit("Nie znaleziono końcowej ścieżki odpowiedzi AI w aktywnej usłudze")
+          # Shut down both queues independently when Android destroys the service.
+          if "aiBootstrapExecutor.shutdownNow()" not in w:
+              shutdown_anchor = "executor.shutdownNow()"
+              if shutdown_anchor not in w:
+                  raise SystemExit("Brak zamykania executora usługi głosowej")
+              w = w.replace(shutdown_anchor, shutdown_anchor + "\n                  aiBootstrapExecutor.shutdownNow()", 1)
           service.write_text(w)
 
           # Remove the old delayed consent dialog. JODA is voice-first and
@@ -5285,10 +5298,13 @@ jobs:
 
           checks = {
               "bootstrap w finalnej usłudze głosowej": "private fun bootstrapLocalAi()" in w and "bootstrapLocalAi()" in w,
-              "pobieranie modelu przed uruchomieniem": w.index("DarekLocalAI.download(this)") < w.index("DarekLocalAI.initialize(this)"),
+              "osobna kolejka pobierania AI": "private val aiBootstrapExecutor = Executors.newSingleThreadExecutor()" in w,
+              "bootstrap nie blokuje kolejki poleceń": "aiBootstrapExecutor.execute {" in w and "executor.execute {" in w,
+              "brak pobierania modelu wewnątrz obsługi polecenia": "JODA przygotowuje lokalny model AI" in w and "ponawia pobieranie lokalnego modelu AI" not in w,
               "jawna inicjalizacja LiteRT": "DarekLocalAI.initialize(this)" in w,
               "status błędu silnika": "BŁĄD SILNIKA AI:" in w,
               "lokalny model podłączony do poleceń głosowych": "DarekLocalAI.answer(this," in w,
+              "obie kolejki zamykane przy zatrzymaniu usługi": "aiBootstrapExecutor.shutdownNow()" in w,
               "brak starego dialogu pobierania": target not in m and "setPositiveButton(" not in m,
           }
           for label, ok in checks.items():
