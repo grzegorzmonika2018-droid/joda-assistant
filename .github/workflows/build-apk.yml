@@ -4984,15 +4984,19 @@ jobs:
                           ttsSpeaking = true
                           tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
                       } else {"""
+          original_speak = """if (ttsReady && tts != null) {
+                          tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
+                      } else {"""
           new_speak = """if (ttsReady && tts != null) {
-                          ttsSpeaking = true
                           val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "joda_reply")
                           if (result == TextToSpeech.ERROR) ttsSpeaking = false
                       } else {"""
           if old_speak in s:
               s = s.replace(old_speak, new_speak, 1)
+          elif original_speak in s:
+              s = s.replace(original_speak, new_speak, 1)
           elif "val result = tts?.speak(text, TextToSpeech.QUEUE_FLUSH" not in s:
-              raise SystemExit("Nie znaleziono metody speak do zabezpieczenia przed echem")
+              raise SystemExit("Nie znaleziono wariantu metody speak do zabezpieczenia przed echem")
           required_tts = [
               "import android.speech.tts.UtteranceProgressListener",
               "@Volatile private var ttsSpeaking = false",
