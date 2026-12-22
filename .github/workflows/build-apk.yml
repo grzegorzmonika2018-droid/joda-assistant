@@ -1,4 +1,5 @@
 name: Build JODA APK
+# Trigger a fresh build after the offline AI initializer fix.
 
 on:
   workflow_dispatch:
