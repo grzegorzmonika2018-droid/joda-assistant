@@ -4169,7 +4169,7 @@ jobs:
           window.addEventListener('error',e=>{status.textContent='JODA • BŁĄD INTERFEJSU';console.error(e.message)});
           document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!portrait.classList.contains('speaking'))status.textContent='JODA • GOTOWA, SŁUCHAM'});
           </script></body></html>
-          HTMLL
+          HTML
           grep -Fq 'JODA • GOTOWA, SŁUCHAM' "$ASSET_DIR/index.html"
           grep -Fq 'window.jodaSpeaking' "$ASSET_DIR/index.html"
           cat > "$JAVA_DIR/JodaFaceView.kt" <<'KOTLIN'
@@ -4241,7 +4241,7 @@ jobs:
           if "JODA_WEBVIEW_FALLBACK" in s:
               print("WebView recovery screen already installed.")
               raise SystemExit(0)
-          marker = "private val assetLoader = WebViewAssetLoader.Builder()"
+          marker = "private val assetLoader"
           if marker not in s:
               raise SystemExit("Nie znaleziono WebViewAssetLoader w JodaFaceView — przerwano poprawkę.")
           addition = '''    // JODA_WEBVIEW_FALLBACK: visible recovery screen if the local 3D page cannot load.
