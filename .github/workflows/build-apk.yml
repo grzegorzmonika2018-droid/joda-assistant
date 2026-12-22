@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {
-                      val item = old.optJSONObject(i) ?: continue
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue
                       if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)
                   }
                   prefs.edit().putString("facts", kept.toString()).apply()
@@ -3797,8 +3796,7 @@ jobs:
                       cubicTo(30f, 600f, 80f, 560f, 140f, 545f); close()                  }
                   c.drawPath(shoulders, paint)                  paint.shader = null
                   // hair silhouette
-                  paint.color = Color.rgb(7, 25, 42)
-                  c.drawOval(RectF(70f, 65f, 350f, 535f), paint)
+                  paint.color = Color.rgb(7, 25, 42)                  c.drawOval(RectF(70f, 65f, 350f, 535f), paint)
                   paint.color = Color.rgb(25, 77, 99)
                   paint.style = Paint.Style.STROKE
                   paint.strokeWidth = 3f
@@ -5276,7 +5274,7 @@ jobs:
               if route_end < 0:
                   raise SystemExit("Brak końca końcowej ścieżki odpowiedzi głosowej")
               route_end += len("handler.post { speak(reply) }")
-              line_start = w.rfind("\\n", 0, route_start) + 1
+              line_start = w.rfind("\n", 0, route_start) + 1
               indent = w[line_start:route_start]
               route = """val native = local ?: JodaNativeEngine(this).respond(message)
           val reply = native ?: if (!DarekLocalAI.isModelDownloaded(this)) {
@@ -5287,7 +5285,7 @@ jobs:
               DarekLocalAI.answer(this, "To jest transkrypcja wypowiedzi głosowej z Vosk; może zawierać błędy rozpoznawania. Zinterpretuj ją ostrożnie: " + message)
           }
           handler.post { speak(reply) }"""
-              route_text = "\\n".join(indent + line if line else "" for line in route.splitlines())
+              route_text = "\n".join(indent + line if line else "" for line in route.splitlines())
               w = w[:line_start] + route_text + w[route_end:]
           # Shut down both queues independently when Android destroys the service.
           if "aiBootstrapExecutor.shutdownNow()" not in w:
