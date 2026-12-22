@@ -5364,6 +5364,24 @@ jobs:
           PY
           echo "JODA OS zachowuje aplikację Android jako plan awaryjny; użytkownik wybiera JODA jako ekran główny w systemie."
           
+      - name: Connect the animated JODA face as the actual home screen
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/MainActivity.kt"
+          s = p.read_text()
+          if "private lateinit var jodaFace: JodaFaceView" not in s or "jodaFace = JodaFaceView(this)" not in s:
+              raise SystemExit("Brak inicjalizacji JodaFaceView — nie podmieniam ekranu na nieistniejący widok.")
+          if "setContentView(jodaFace)" not in s:
+              if "setContentView(jodaWebView)" not in s:
+                  raise SystemExit("Nie znaleziono dotychczasowego głównego WebView.")
+              s = s.replace("setContentView(jodaWebView)", "setContentView(jodaFace)", 1)
+          p.write_text(s)
+          print("PASS: animowany JodaFaceView jest rzeczywistym ekranem głównym.")
+          PY
+
       - name: Verify JODA full-screen voice-first wiring
         run: |
           set -euo pipefail
