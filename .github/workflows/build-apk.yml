@@ -5697,7 +5697,15 @@ jobs:
         run: |
           set -euo pipefail
           APK="$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          SIGNER_OUTPUT="$("$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$SIGNER_OUTPUT"
+          ACTUAL_CERT="$(printf '%s\\n' "$SIGNER_OUTPUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {print tolower($2)}' | tr -d ':')"
+          EXPECTED_CERT="$(keytool -exportcert -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey | sha256sum | awk '{print $1}')"
+          if [[ -z "$ACTUAL_CERT" || "$ACTUAL_CERT" != "$EXPECTED_CERT" ]]; then
+            echo "BŁĄD: APK nie został podpisany trwałym kluczem JODA. Oczekiwano $EXPECTED_CERT, otrzymano $ACTUAL_CERT."
+            exit 1
+          fi
+          echo "OK: certyfikat APK jest zgodny z trwałym kluczem JODA: $ACTUAL_CERT"
           if [[ "${JODA_PERSISTENT_SIGNING:-false}" != "true" ]]; then
             echo "APK jest przeznaczony do świeżej instalacji. Jeśli istnieje wcześniejsza JODA z innym podpisem, trzeba ją najpierw odinstalować."
           fi
