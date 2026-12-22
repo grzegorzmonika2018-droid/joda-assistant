@@ -4228,8 +4228,8 @@ jobs:
               }
           }
           KOTLIN
-          echo "Installed offline GLB avatar, Three.js runtime and native WebView 3D renderer."
-          echo "Avatar licence: MIT; runtime: Three.js 0.170.0."
+          echo "Installed transitional animated 2D JODA portrait and native WebView bridge."
+          echo "2D portrait is bundled locally and runs without network access."
 
       - name: Add visible WebView recovery screen if JODA 3D fails
         run: |
@@ -5374,14 +5374,16 @@ jobs:
           main = (root / "app/src/main/java/pl/joda/assistant/MainActivity.kt").read_text()
           html = (root / "app/src/main/assets/joda/index.html").read_text()
           checks = {
-              "pełnoekranowy WebView JODY": 'setContentView(jodaWebView)' in main,
-              "lokalna scena 3D JODY": 'jodaWebView.loadUrl("file:///android_asset/joda/index.html")' in main,
-              "JavaScript w WebView": "settings.javaScriptEnabled = true" in main,
+              "pełnoekranowy WebView JODY": "JodaFaceView" in main and "setContentView(jodaFace)" in main,
+              "lokalna strona portretu JODY": "https://appassets.androidplatform.net/assets/joda/index.html" in main or "JodaFaceView(this)" in main,
+              "JavaScript w WebView": "settings.javaScriptEnabled = true" in main or "settings.javaScriptEnabled = true" in (root / "app/src/main/java/pl/joda/assistant/JodaFaceView.kt").read_text(),
               "brak pulpitu jako ekranu startowego": 'setContentView(outer)' not in main,
               "automatyczny start usługi nasłuchu": "startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))" in main,
               "brak wymuszonego dialogu pobierania modelu": 'setPositiveButton("Pobierz model")' not in main,
-              "silnik Three.js w zasobach": "Joda3D" in html and "WebGL" in html,
-              "brak wymuszonej obcej twarzy": ('data-avatar=""' in html or 'data-avatar="__JODA_AVATAR_FILE__"' in html) and "ananya.glb" not in html,
+              "animowany portret 2D": '<svg id="portrait"' in html and "@keyframes idle" in html and "@keyframes blink" in html,
+              "animacja mowy i status JODY": "window.jodaSpeaking" in html and "window.jodaStatus" in html and "JODA • GOTOWA, SŁUCHAM" in html,
+              "brak wymuszonego obcego modelu twarzy": "ananya.glb" not in html and 'aria-label="Animowany portret Jody"' in html,
+              "natywny mostek statusu portretu": "fun setSpeaking(value: Boolean)" in (root / "app/src/main/java/pl/joda/assistant/JodaFaceView.kt").read_text(),
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
