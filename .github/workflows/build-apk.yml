@@ -5345,7 +5345,7 @@ jobs:
               "jawna inicjalizacja LiteRT": "DarekLocalAI.initialize(this)" in w,
               "status błędu silnika": "BŁĄD SILNIKA AI:" in w,
               "ponowienie pobierania przy poleceniu": "JODA ponawia pobieranie lokalnego modelu AI" in w,
-              "brak starego dialogu pobierania": target not in m and "setPositiveButton(\\"Pobierz model\\")" not in m,
+              "brak starego dialogu pobierania": target not in m and "setPositiveButton(" not in m,
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
