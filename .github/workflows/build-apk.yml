@@ -3527,7 +3527,7 @@ jobs:
               raise SystemExit("Przekazanie wake→TTS: oczekiwano 2 przejść, znaleziono " + str(wake_matches))
           if "if (promptPlaying) {\n                              continue\n                          } else if (!commandMode) {" not in t:
               raise SystemExit("Pętla audio nie pomija próbek podczas powitania JODY")
-          if re.search(r"commandMode = true\n[ ]*commandRequested = false\n[ ]*commandStarted = now", t):
+          if re.search(r"commandMode = true\n[ ]*commandRequested = false\n[ ]*commandStarted = now\n[ ]*lastVoice = now\n[ ]*commandText = StringBuilder\(\)\n[ ]*lastPartial = \"\"\n[ ]*command\?\.close\(\)\n[ ]*command = Recognizer\(activeModel, 16000\.0f\)\n[ ]*promptPlaying = true", t):
               raise SystemExit("Wykrycie hasła nadal przedwcześnie uruchamia rozpoznawanie polecenia")
 
 
