@@ -5175,8 +5175,10 @@ jobs:
           ai = root / "DarekLocalAI.kt"
           s = ai.read_text()
           if "fun initialize(context: Context)" not in s:
-              marker = "              fun answer(context: Context, userMessage: String): String"
-              if marker not in s: raise SystemExit("Brak metody answer w DarekLocalAI")
+              import re
+              match = re.search(r"(?m)^\s*fun answer\(context: Context, userMessage: String\): String.*$", s)
+              if not match: raise SystemExit("Brak metody answer w DarekLocalAI")
+              marker = match.group(0)
               method = """              /** Downloads are not enough: explicitly initialize the LiteRT engine and conversation. */
               fun initialize(context: Context) = synchronized(lock) {
                   val app = context.applicationContext
