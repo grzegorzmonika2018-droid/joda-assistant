@@ -5401,7 +5401,17 @@ jobs:
               indent = match.group(1)
               s = s[:match.end()] + "\n" + indent + "var ignoreCommandUntil = 0L" + s[match.end():]
           import re
-          pattern = re.compile(r'(?m)^(\\s*)updateNotification\\("JODA usłyszała hasło — powiedz polecenie"\\)\\s*
+          pattern = re.compile(r'(?m)^([ \t]*)updateNotification\("JODA usłyszała hasło — powiedz polecenie"\)[ \t]*$')
+          matches = list(pattern.finditer(s))
+          if len(matches) != 2:
+              raise SystemExit("Expected exactly two wake detection branches, found " + str(len(matches)))
+          def acknowledge(match):
+              indent = match.group(1)
+              return (indent + "ignoreCommandUntil = now + 1700L\n" +
+                      indent + 'Log.i(TAG, "Wake word detected; entering command mode")\n' +
+                      indent + 'updateNotification("JODA usłyszała hasło — słucham")\n' +
+                      indent + 'speak("Słucham, Grzegorz.")')
+          s = pattern.sub(acknowledge, s)
           old = '''                          } else {
                               var energy = 0.0
                               for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()'''
