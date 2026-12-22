@@ -1458,8 +1458,12 @@ jobs:
                       if (min <= 0) throw IllegalStateException("Nieprawidłowy rozmiar bufora AudioRecord: $min")
                       // VOICE_RECOGNITION jest przeznaczone dla ASR i zwykle omija część
                       // przetwarzania toru zwykłego mikrofonu/rozmowy.
-                      val localRecorder = createJodaRecorder(min)
+                      val localRecorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                          AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 16384))
+                      if (localRecorder.state != AudioRecord.STATE_INITIALIZED)
+                          throw IllegalStateException("Android nie zainicjalizował mikrofonu")
                       recorder = localRecorder
+                      localRecorder.startRecording()
                       updateNotification("JODA aktywna — nasłuchuję „Joda” offline")
                       val buffer = ShortArray(2048)
                       var commandMode = commandRequested
@@ -1578,40 +1582,6 @@ jobs:
                       try { command?.close() } catch (_: Exception) {}
                       audioThread = null
                   }
-              }
-
-              private fun createJodaRecorder(minBuffer: Int): AudioRecord {
-                  val bufferSize = maxOf(minBuffer * 4, 16384)
-                  val sources = intArrayOf(
-                      MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                      MediaRecorder.AudioSource.MIC,
-                      MediaRecorder.AudioSource.DEFAULT
-                  )
-                  val failures = mutableListOf<String>()
-                  for (source in sources) {
-                      var candidate: AudioRecord? = null
-                      try {
-                          candidate = AudioRecord(source, 16000,
-                              AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize)
-                          if (candidate.state != AudioRecord.STATE_INITIALIZED) {
-                              failures.add("źródło $source: niezainicjalizowane")
-                              candidate.release()
-                              continue
-                          }
-                          candidate.startRecording()
-                          if (candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
-                              Log.i(TAG, "Mikrofon uruchomiony; źródło AudioRecord=$source")
-                              return candidate
-                          }
-                          failures.add("źródło $source: brak stanu RECORDING")
-                          try { candidate.stop() } catch (_: Exception) {}
-                          candidate.release()
-                      } catch (e: Exception) {
-                          failures.add("źródło $source: ${e.javaClass.simpleName}")
-                          try { candidate?.release() } catch (_: Exception) {}
-                      }
-                  }
-                  throw IllegalStateException("Nie udało się uruchomić mikrofonu: " + failures.joinToString("; "))
               }
 
               private fun isWake(value: String): Boolean {
@@ -3472,7 +3442,7 @@ jobs:
                   val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
                   if (min <= 0) throw IllegalStateException("Nieprawidłowy rozmiar bufora AudioRecord: $min")
                   var last: Exception? = null
-                  for (source in intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT)) {
+                  for (source in intArrayOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.DEFAULT)) {
                       var candidate: AudioRecord? = null
                       try {
                           candidate = AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO,
