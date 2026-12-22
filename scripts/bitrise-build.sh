@@ -976,37 +976,62 @@ object DarekLocalAI {
         // Remove the previous 0.6B file so it cannot consume the space needed by the stronger model.
         File(context.applicationContext.filesDir, "Qwen3-0.6B.litertlm").delete()
         val temp = File(target.parentFile, "$MODEL_NAME.part")
-        temp.delete()
+        val existing = if (temp.isFile) temp.length() else 0L
         val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
             connectTimeout = 30000
-            readTimeout = 120000
+            readTimeout = 180000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Darek-Android/1.0")
+            setRequestProperty("User-Agent", "JODA-Android/1.0")
+            if (existing > 0L) setRequestProperty("Range", "bytes=" + existing + "-")
         }
         try {
             connection.connect()
-            if (connection.responseCode !in 200..299) throw IllegalStateException("Serwer modelu zwrócił HTTP " + connection.responseCode)
-            val total = connection.contentLengthLong
-            var copied = 0L
+            val response = connection.responseCode
+            if (response == 416) {
+                val range = connection.getHeaderField("Content-Range") ?: ""
+                val fullSize = Regex("/(\\d+)$").find(range)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
+                if (fullSize == existing && existing >= MIN_MODEL_BYTES) {
+                    if (target.exists()) target.delete()
+                    if (!temp.renameTo(target)) throw IllegalStateException("Nie udało się zatwierdzić pobranego modelu.")
+                    onProgress(100)
+                    return true
+                }
+                throw IllegalStateException("Serwer odrzucił wznowienie pobierania (HTTP 416); plik tymczasowy zachowano.")
+            }
+            if (response != 200 && response != 206) throw IllegalStateException("Serwer modelu zwrócił HTTP " + response)
+            val append = existing > 0L && response == 206
+            if (append) {
+                val range = connection.getHeaderField("Content-Range") ?: ""
+                val start = Regex("bytes (\\d+)-").find(range)?.groupValues?.get(1)?.toLongOrNull()
+                if (start != existing) throw IllegalStateException("Nieprawidłowy zakres wznowienia: " + range)
+            }
+            if (!append && temp.exists()) temp.delete()
+            val base = if (append) existing else 0L
+            val rangeHeader = connection.getHeaderField("Content-Range") ?: ""
+            val rangeTotal = Regex("/(\\d+)$").find(rangeHeader)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
+            val total = if (rangeTotal > 0L) rangeTotal else if (connection.contentLengthLong > 0L) base + connection.contentLengthLong else -1L
+            var copied = base
             connection.inputStream.use { input ->
-                temp.outputStream().buffered().use { output ->
+                val output = if (append) java.io.FileOutputStream(temp, true) else temp.outputStream()
+                output.buffered().use { out ->
                     val buffer = ByteArray(1024 * 1024)
                     while (true) {
                         val count = input.read(buffer)
                         if (count < 0) break
-                        output.write(buffer, 0, count)
+                        out.write(buffer, 0, count)
                         copied += count
-                        if (total > 0) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
+                        if (total > 0L) onProgress(((copied * 100L) / total).toInt().coerceIn(0, 100))
                     }
                 }
             }
-            if (copied < MIN_MODEL_BYTES || (total > 0 && copied != total)) throw IllegalStateException("Pobrany plik modelu jest niekompletny (" + copied + " bajtów).")
+            if (copied < MIN_MODEL_BYTES || (total > 0L && copied != total))
+                throw IllegalStateException("Pobieranie przerwane: " + copied + " z " + total + " bajtów. Przy kolejnej próbie wznowię od tego miejsca.")
             if (target.exists()) target.delete()
             if (!temp.renameTo(target)) throw IllegalStateException("Nie udało się zapisać modelu w pamięci aplikacji.")
             onProgress(100)
             return true
         } catch (e: Exception) {
-            temp.delete()
+            // Keep the partial model so the next attempt can resume with HTTP Range.
             throw e
         } finally {
             connection.disconnect()
