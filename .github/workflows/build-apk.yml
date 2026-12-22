@@ -2671,7 +2671,8 @@ jobs:
               t = t.replace("Pobierz własne AI offline (ok. 932 MB)", "JODA NATIVE • OFFLINE")
               t = t.replace("downloadLocalModel() }", "showNativeStatus() }")
               # Remove the old model downloader so no Qwen download path remains in the APK.
-              if p.name == "MainActivity.kt" and "private fun downloadLocalModel()" in t:                  start = t.find("private fun downloadLocalModel()")
+              if p.name == "MainActivity.kt" and "private fun downloadLocalModel()" in t:
+                  start = t.find("private fun downloadLocalModel()")
                   brace = t.find("{", start)
                   depth = 0
                   end = None
