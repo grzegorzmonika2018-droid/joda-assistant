@@ -4855,7 +4855,7 @@ if "enhancer?.process(buffer, count)" not in final_loop:
 if "enhancer?.release()" not in final_loop:
     final_loop = final_loop.replace(
         "try { recorder?.stop() } catch (_: Exception) {}",
-        "try { enhancer?.release() } catch (_: Exception) {}\\n                      try { recorder?.stop() } catch (_: Exception) {}", 1)
+        "try { enhancer?.release() } catch (_: Exception) {}\n                      try { recorder?.stop() } catch (_: Exception) {}", 1)
 # More sensitive quiet-speech gate and longer natural command window.
 final_loop = final_loop.replace("rms > 180.0", "rms > 85.0")
 final_loop = final_loop.replace("commandStarted > 18000", "commandStarted > 45000")
