@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)                  }                  prefs.edit().putString("facts", kept.toString()).apply()
-                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)                  }                  prefs.edit().putString("facts", kept.toString()).apply()                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."
                       else "Nie znalazłem informacji do usunięcia."
               }
 
@@ -3797,8 +3796,7 @@ jobs:
                   paint.color = Color.rgb(25, 77, 99)                  paint.style = Paint.Style.STROKE
                   paint.strokeWidth = 3f                  for (i in 0..7) {
                       val x = 95f + i * 31f                      c.drawArc(RectF(x - 70f, 55f, x + 170f, 430f), 190f, 150f, false, paint)
-                  }
-                  paint.style = Paint.Style.FILL
+                  }                  paint.style = Paint.Style.FILL
 
                   // face
                   paint.shader = android.graphics.LinearGradient(95f, 155f, 325f, 520f,
@@ -5259,7 +5257,7 @@ jobs:
           native_start = answer_block.rfind("val native =", 0, reply_start)
           native_line = None
           if native_start >= 0:
-              native_end = answer_block.find("\\n", native_start)
+              native_end = answer_block.find("\n", native_start)
               if native_end < 0:
                   raise SystemExit("Nie można odczytać deklaracji native w answer()")
               native_line = answer_block[native_start:native_end].strip()
@@ -5274,7 +5272,7 @@ jobs:
           handler_end += len("handler.post { speak(reply) }")
           route_start = answer_start + route_offset
           route_end = answer_start + handler_end
-          line_start = w.rfind("\\n", 0, route_start) + 1
+          line_start = w.rfind("\n", 0, route_start) + 1
           indent = w[line_start:route_start]
           route_lines = []
           if native_line is not None:
@@ -5289,7 +5287,7 @@ jobs:
               "}",
               "handler.post { speak(reply) }"
           ])
-          route_text = "\\n".join(indent + line for line in route_lines)
+          route_text = "\n".join(indent + line for line in route_lines)
           w = w[:line_start] + route_text + w[route_end:]
           # Shut down both queues independently when Android destroys the service.
           if "aiBootstrapExecutor.shutdownNow()" not in w:
