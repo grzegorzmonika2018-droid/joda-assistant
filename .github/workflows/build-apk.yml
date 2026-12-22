@@ -5382,6 +5382,111 @@ jobs:
           print("PASS: animowany JodaFaceView jest rzeczywistym ekranem głównym.")
           PY
 
+      - name: Repair real wake acknowledgement, microphone fallback and AI startup
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          wake = root / "WakeWordService.kt"
+          s = wake.read_text()
+
+          # Acknowledge the wake phrase aloud, then ignore the speaker's own audio
+          # briefly so it cannot be transcribed as the user's command.
+          if "var ignoreCommandUntil = 0L" not in s:
+              old = "                      var lastLevelNotice = 0L"
+              if old not in s: raise SystemExit("Missing Vosk loop timing anchor")
+              s = s.replace(old, old + "\n                      var ignoreCommandUntil = 0L", 1)
+          old = '                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")'
+          new = '''                                      ignoreCommandUntil = now + 1700L
+                                      Log.i(TAG, "Wake word detected; entering command mode")
+                                      updateNotification("JODA usłyszała hasło — słucham")
+                                      speak("Słucham, Grzegorz.")'''
+          count = s.count(old)
+          if count != 2:
+              raise SystemExit("Expected exactly two wake detection branches, found " + str(count))
+          s = s.replace(old, new)
+          old = '''                          } else {
+                              var energy = 0.0
+                              for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()'''
+          new = '''                          } else {
+                              // Discard the wake acknowledgement from the microphone input.
+                              if (now < ignoreCommandUntil) continue
+                              var energy = 0.0
+                              for (i in 0 until count) energy += buffer[i].toDouble() * buffer[i].toDouble()'''
+          if s.count(old) != 1: raise SystemExit("Missing unique command-mode audio block")
+          s = s.replace(old, new, 1)
+
+          # Samsung devices can expose VOICE_RECOGNITION but fail to deliver usable
+          # frames. Try MIC and DEFAULT as safe fallbacks before giving up.
+          old = '''                      val localRecorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, 16000,
+                          AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 16384))
+                      if (localRecorder.state != AudioRecord.STATE_INITIALIZED)
+                          throw IllegalStateException("Android nie zainicjalizował mikrofonu")
+                      recorder = localRecorder
+                      localRecorder.startRecording()'''
+          new = '''                      val localRecorder = createRecorder()
+                      recorder = localRecorder'''
+          if s.count(old) != 1: raise SystemExit("Missing unique AudioRecord creation block")
+          s = s.replace(old, new, 1)
+          insert_before = "              private fun isWake(value: String): Boolean {"
+          helper = '''              private fun createRecorder(): AudioRecord {
+                  val min = AudioRecord.getMinBufferSize(16000, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                  if (min <= 0) throw IllegalStateException("Android zwrócił nieprawidłowy bufor mikrofonu: " + min)
+                  val sources = intArrayOf(MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.DEFAULT)
+                  var last = "brak dostępnego źródła audio"
+                  for (source in sources) {
+                      var candidate: AudioRecord? = null
+                      try {
+                          candidate = AudioRecord(source, 16000, AudioFormat.CHANNEL_IN_MONO,
+                              AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 4, 16384))
+                          if (candidate.state != AudioRecord.STATE_INITIALIZED) {
+                              last = "źródło " + source + " nie zostało zainicjalizowane"
+                              candidate.release()
+                              continue
+                          }
+                          candidate.startRecording()
+                          if (candidate.recordingState == AudioRecord.RECORDSTATE_RECORDING) {
+                              Log.i(TAG, "Microphone recording started with source=" + source)
+                              return candidate
+                          }
+                          last = "źródło " + source + " nie rozpoczęło nagrywania"
+                          candidate.release()
+                      } catch (e: Exception) {
+                          last = e.message ?: "błąd uruchamiania AudioRecord"
+                          try { candidate?.release() } catch (_: Exception) {}
+                      }
+                  }
+                  throw IllegalStateException("Nie udało się uruchomić mikrofonu: " + last)
+              }
+
+          '''
+          if insert_before not in s: raise SystemExit("Missing isWake insertion point")
+          if "private fun createRecorder(): AudioRecord" not in s:
+              s = s.replace(insert_before, helper + insert_before, 1)
+          wake.write_text(s)
+
+          main = root / "MainActivity.kt"
+          m = main.read_text()
+          if "private fun startAutomaticModelDownload()" not in m:
+              raise SystemExit("Automatic local AI downloader is missing")
+          if "private lateinit var jodaFace: JodaFaceView" not in m:
+              raise SystemExit("JodaFaceView is not initialized in MainActivity")
+          old = """                  buildUi()
+                  addLine("Darek", "Cześć! Jestem Darek. Przygotowuję nasłuchiwanie hasła.")
+                  ensureWakePermissionsAndStart()"""
+          new = """                  buildUi()
+                  startAutomaticModelDownload()
+                  addLine("JODA", "Uruchamiam lokalny mózg i nasłuch polskiej mowy.")
+                  ensureWakePermissionsAndStart()"""
+          if old not in m:
+              raise SystemExit("Could not safely connect AI startup to MainActivity.onCreate")
+          m = m.replace(old, new, 1)
+          main.write_text(m)
+          print("PASS: wake acknowledgement, microphone source fallback and automatic AI startup wired.")
+          PY
+
       - name: Verify JODA full-screen voice-first wiring
         run: |
           set -euo pipefail
