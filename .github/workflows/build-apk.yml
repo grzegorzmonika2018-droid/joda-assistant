@@ -5269,10 +5269,12 @@ jobs:
           # This is the final WakeWordService written by the workflow. Earlier
           # download patches targeted an obsolete service and were overwritten.
           if "private fun bootstrapLocalAi()" not in w:
-              anchor = '                  StorageService.unpack(this, "model", "joda-vosk-model",'
-              if anchor not in w:
+              anchor = 'StorageService.unpack(this, "model", "joda-vosk-model",'
+              match = re.search(r"(?m)^([ \\t]*)" + re.escape(anchor), w)
+              if not match:
                   raise SystemExit("Nie znaleziono aktywnego startu Vosk w WakeWordService")
-              w = w.replace(anchor, "                  bootstrapLocalAi()\\n" + anchor, 1)
+              indent = match.group(1)
+              w = w[:match.start()] + indent + "bootstrapLocalAi()\\n" + w[match.start():]
               marker = "              private fun startAudioLoop() {"
               if marker not in w:
                   raise SystemExit("Nie znaleziono miejsca na bootstrap AI w WakeWordService")
