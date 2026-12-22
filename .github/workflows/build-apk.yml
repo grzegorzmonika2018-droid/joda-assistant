@@ -3497,7 +3497,7 @@ jobs:
           # Prevent the wake recognizer from hearing and reacting to JODA's own greeting.
           old = "                          if (!commandMode) {".strip()
           if old not in t: raise SystemExit("Brak gałęzi nasłuchu hasła")
-          t = t.replace(old, "                          if (promptPlaying) {\\n                              continue\\n                          } else if (!commandMode) {", 1)
+          t = t.replace(old, "                          if (promptPlaying) {\n                              continue\n                          } else if (!commandMode) {", 1)
 
           wake_notice = '                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")'.strip()
           if t.count(wake_notice) != 2:
