@@ -5431,9 +5431,10 @@ jobs:
             # Repair literal backslash-n sequences introduced by earlier generated Kotlin patches.
           # Run after every source transformation and before Kotlin compilation (final safety pass).
           python3 - <<'PY'
+          import os
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
-          import os
+          source = p.read_text()
           literal_count = source.count("\\n")
           if literal_count:
               source = source.replace("\\n", "\n")
