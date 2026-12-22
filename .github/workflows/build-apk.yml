@@ -5428,7 +5428,19 @@ jobs:
         run: |
           for attempt in 1 2 3 4; do
             echo "Gradle build — próba $attempt/4"
-            if gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug; then
+            # Repair literal backslash-n sequences introduced by earlier generated Kotlin patches.
+          # Run after every source transformation and before Kotlin compilation.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          source = p.read_text()
+          literal_count = source.count("\\\\n")
+          if literal_count:
+              source = source.replace("\\\\n", "\\n")
+              p.write_text(source)
+          print(f"WakeWordService Kotlin newline normalization: {literal_count} literal sequences repaired")
+          PY
+          if gradle -p "$PROJECT_DIR" --no-daemon --stacktrace assembleDebug; then
               exit 0
             fi
             if [[ "$attempt" -lt 4 ]]; then
