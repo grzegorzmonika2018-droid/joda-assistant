@@ -5406,7 +5406,7 @@ jobs:
               "JavaScript w WebView": "settings.javaScriptEnabled = true" in main,
               "brak pulpitu jako ekranu startowego": 'setContentView(outer)' not in main,
               "automatyczny start usługi nasłuchu": "startForegroundService(Intent(this, WakeWordService::class.java).setAction(WakeWordService.ACTION_START))" in main,
-              "jawna zgoda na pobranie dużego modelu": 'setPositiveButton("Pobierz model")' in main,
+              "automatyczne przygotowanie modelu AI bez przycisku": "startAutomaticModelDownload()" in main or "bootstrapLocalAi()" in main,
               "silnik Three.js w zasobach": "Joda3D" in html and "WebGL" in html,
               "brak wymuszonej obcej twarzy": ('data-avatar=""' in html or 'data-avatar="__JODA_AVATAR_FILE__"' in html) and "ananya.glb" not in html,
           }
