@@ -3528,19 +3528,18 @@ t = t.replace(wake_notice, """                                      promptPlayin
                             updateNotification("JODA potwierdza głosowo — za chwilę słucham")""")
 
 # IMPORTANT: detecting the wake word must NOT enter command mode yet.
-# The microphone loop must ignore its own TTS greeting, then let the TTS
-# completion callback set commandRequested=true. The next audio frame will
-# create the command recognizer and begin capturing the user's words.
+# The microphone loop ignores its own TTS greeting. Only the TTS completion
+# callback sets commandRequested=true; the next audio frame starts command ASR.
 wake_state = re.compile(
-    r"(?m)^[ \\t]*commandMode = true\\n"
-    r"[ \\t]*commandRequested = false\\n"
-    r"[ \\t]*commandStarted = now\\n"
-    r"[ \\t]*lastVoice = now\\n"
-    r"[ \\t]*commandText = StringBuilder\\(\\)\\n"
-    r"[ \\t]*lastPartial = \\"\\"\\n"
-    r"[ \\t]*command\\?\\.close\\(\\)\\n"
-    r"[ \\t]*command = Recognizer\\(activeModel, 16000\\.0f\\)\\n"
-    r"(?P<indent>[ \\t]*)promptPlaying = true",
+    r"(?m)^(?P<indent>[ ]*)commandMode = true\n"
+    r"[ ]*commandRequested = false\n"
+    r"[ ]*commandStarted = now\n"
+    r"[ ]*lastVoice = now\n"
+    r"[ ]*commandText = StringBuilder\(\)\n"
+    r'[ ]*lastPartial = ""\n'
+    r"[ ]*command\?\.close\(\)\n"
+    r"[ ]*command = Recognizer\(activeModel, 16000\.0f\)\n"
+    r"[ ]*promptPlaying = true$",
     re.M
 )
 t, wake_matches = wake_state.subn(
@@ -3548,10 +3547,11 @@ t, wake_matches = wake_state.subn(
 )
 if wake_matches != 2:
     raise SystemExit("Przekazanie wake→TTS: oczekiwano 2 przejść, znaleziono " + str(wake_matches))
-if "if (promptPlaying) {\\n                    continue" not in t:
+if "if (promptPlaying) {\n                    continue\n                } else if (!commandMode) {" not in t:
     raise SystemExit("Pętla audio nie pomija próbek podczas powitania JODY")
-if re.search(r"commandMode = true\\n[ \\t]*commandRequested = false\\n[ \\t]*commandStarted = now", t):
+if re.search(r"commandMode = true\n[ ]*commandRequested = false\n[ ]*commandStarted = now", t):
     raise SystemExit("Wykrycie hasła nadal przedwcześnie uruchamia rozpoznawanie polecenia")
+
 
 
 # Keep the microphone open long enough for a natural Polish sentence and pause.
