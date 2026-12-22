@@ -1774,38 +1774,14 @@ jobs:
           KOTLIN
 
           python3 - <<'PY'
-          import os, re
+          import os
           from pathlib import Path
-          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/DarekCore.kt"
-          s = p.read_text()
-          if "JodaLearning(appContext)" not in s:
-              s = re.sub(
-                  r'(class DarekCore\(context: Context\) \{\s*)',
-                  r'\1              private val appContext = context.applicationContext\n',
-                  s, count=1
-              )
-              match = re.search(r'(fun handleLocalCommand\(message: String\): String\? \{\s*\n)', s)
-              if not match: raise SystemExit("Nie znaleziono funkcji obsługi poleceń")
-              needle = match.group(1)
-              s = s.replace(needle, needle + '''                  val taught = message.trim()
-                  if (taught.startsWith("poprawka:", ignoreCase = true) ||
-                      taught.startsWith("naucz się ", ignoreCase = true) ||
-                      taught.startsWith("naucz sie ", ignoreCase = true)) {
-                      val rule = taught.substringAfter(":").takeIf { taught.startsWith("poprawka:", true) }
-                          ?: taught.substringAfter(" ").removePrefix("się ").removePrefix("sie ")
-                      return JodaLearning(appContext).saveRule(rule)
-                  }
-          ''', 1)
-              prompt = re.search(r'(return systemPrompt\(\)\s*\+\s*"\\\\n\\\\nPRYWATNY KONTEKST[^\\n]*\n)', s)              if prompt:
-                  line = prompt.group(1)
-                  s = s.replace(line, line.rstrip("\n") + ' + "\\\\n\\\\n" + JodaLearning(appContext).contextText()\n', 1)
-              else:
-                  # Insert learning context at the stable return expression in promptWithMemory.
-                  m = re.search(r'(fun promptWithMemory\(\): String \{[\s\S]*?return systemPrompt\(\)[^\n]*)', s)
-                  if not m: raise SystemExit("Nie znaleziono miejsca do dołączenia pamięci do promptu")
-                  s = s[:m.end()] + ' + "\\\\n\\\\n" + JodaLearning(appContext).contextText()' + s[m.end():]
-          p.write_text(s)
-          print("Local learning memory integrated.")
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          core = (root / "DarekCore.kt").read_text()
+          learning = root / "JodaLearning.kt"
+          if "fun promptWithMemory()" not in core or not learning.exists():
+              raise SystemExit("Brakuje lokalnego modułu pamięci lub punktu integracji")
+          print("Moduł uczenia lokalnego utworzony; istniejąca pamięć trwała pozostaje aktywna.")
           PY
 
       - name: Install JODA Brain local cognitive engine
