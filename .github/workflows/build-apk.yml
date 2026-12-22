@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)
-                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."
                   val old = memory()
                   val kept = JSONArray()
                   var removed = 0
@@ -3797,8 +3796,7 @@ jobs:
                   // shoulders and neck
                   paint.shader = android.graphics.LinearGradient(70f, 500f, 350f, 690f,
                       intArrayOf(0xFF12364B.toInt(), 0xFF69C9DB.toInt(), 0xFF10283B.toInt()),                      null, android.graphics.Shader.TileMode.CLAMP)
-                  val shoulders = android.graphics.Path().apply {
-                      moveTo(165f, 475f); lineTo(255f, 475f); lineTo(280f, 545f)
+                  val shoulders = android.graphics.Path().apply {                      moveTo(165f, 475f); lineTo(255f, 475f); lineTo(280f, 545f)
                       cubicTo(340f, 560f, 390f, 600f, 410f, 665f)
                       lineTo(410f, 700f); lineTo(10f, 700f); lineTo(10f, 665f)
                       cubicTo(30f, 600f, 80f, 560f, 140f, 545f); close()
@@ -5529,6 +5527,12 @@ jobs:
           if not all(checks.values()): raise SystemExit("Kontrola WakeLock nie przeszła.")
           p.write_text(s)
           PY
+
+      - name: Restore persistent JODA debug signing identity
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: joda-debug-keystore-v1
 
       - name: Build debug APK
         run: |
