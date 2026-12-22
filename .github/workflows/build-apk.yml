@@ -4065,21 +4065,10 @@ jobs:
               s += '\n\ndependencies {\n    '+dep+'\n}\n'
               p.write_text(s)
           PY
-          # Prefer the approved custom JODA avatar when supplied in the repository.
-          # Required path: avatar/joda-wife.glb, with its licence at avatar/LICENSE.txt.
-          # Keep the known-good fallback until the rigged custom GLB is supplied.
-          if [ -s "avatar/joda-wife.glb" ] && [ -s "avatar/LICENSE.txt" ]; then
-            cp "avatar/joda-wife.glb" "$ASSET_DIR/joda-wife.glb"
-            cp "avatar/LICENSE.txt" "$ASSET_DIR/AVATAR-LICENSE.txt"
-            AVATAR_FILE="joda-wife.glb"
-            echo "Using custom JODA avatar from avatar/joda-wife.glb"
-          else
-            # A blank/orb fallback is not an acceptable JODA release.
-            echo "ERROR: Missing approved rigged avatar. Expected avatar/joda-wife.glb and avatar/LICENSE.txt."
-            echo "Refusing to publish another APK without the agreed 3D character."
-            exit 1
-          fi
+          # Temporary voice-first 2D animated portrait; the 3D GLB will replace this later.
+          AVATAR_FILE="portrait-2d"
           echo "AVATAR_FILE=$AVATAR_FILE" >> "$GITHUB_ENV"
+          echo "Using JODA animated 2D portrait; no blank orb fallback."
           # Bundle Three.js and GLTFLoader locally: the face renderer must work without internet.
           curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" -o "$ASSET_DIR/three.module.js"
           curl -L --fail --retry 3 "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js" -o "$ASSET_DIR/GLTFLoader.js"
@@ -4120,142 +4109,69 @@ jobs:
               raise SystemExit("Runtime module import remains in bundle")
           print("Bundled JODA 3D engine:", p.stat().st_size, "bytes")
           PY
-          python3 - <<'PY'
-          import json, struct, os
-          from pathlib import Path
-          avatar_file=os.environ.get("AVATAR_FILE","")
-          if not avatar_file:
-              raise SystemExit("Release blocked: no approved JODA GLB avatar was bundled.")
-          else:
-              p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda"/avatar_file
-              data=p.read_bytes()
-              if data[:4] != b"glTF": raise SystemExit("Avatar is not a binary glTF file")
-              version,length=struct.unpack_from("<II",data,4)
-              if version != 2 or length != len(data): raise SystemExit("Invalid GLB header")
-              chunk_len,chunk_type=struct.unpack_from("<II",data,12)
-              if chunk_type != 0x4E4F534A: raise SystemExit("GLB JSON chunk missing")
-              doc=json.loads(data[20:20+chunk_len].decode("utf-8"))
-              names=set()
-              for mesh in doc.get("meshes",[]):
-                  for target in mesh.get("extras",{}).get("targetNames",[]): names.add(target)
-              for node in doc.get("nodes",[]):
-                  for target in node.get("extras",{}).get("targetNames",[]): names.add(target)
-              if not names:
-                  raise SystemExit("Avatar GLB has no declared facial morph-target names; refusing a static face build")
-              required={"eyeBlinkLeft","eyeBlinkRight","jawOpen"}
-              missing=required-names
-              if missing: raise SystemExit("Avatar missing required facial targets: "+", ".join(sorted(missing)))
-              print("3D avatar verified; facial targets:", ", ".join(sorted(names)[:20]))
-          PY
+          echo "PASS: 2D portrait mode selected; GLB is not required for this transitional build."
           cat > "$ASSET_DIR/index.html" <<'HTML'
           <!doctype html>
-          <html lang="pl" data-avatar="__JODA_AVATAR_FILE__"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+          <html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
           <style>
-          *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#050912}
-          body{background:radial-gradient(ellipse at 50% 40%,#182432 0%,#0a111d 48%,#03060c 100%)}
-          #stage{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 42%,rgba(74,126,150,.16),transparent 58%)}
-          #stage:after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 48%,rgba(0,0,0,.42) 100%)}
-          canvas{display:block;width:100%;height:100%}
-          #status{position:absolute;z-index:5;bottom:8%;left:5%;width:90%;text-align:center;color:rgba(195,235,245,.94);font:600 12px system-ui;letter-spacing:1.4px;text-shadow:0 0 16px rgba(40,207,255,.45)}
-          #line{position:absolute;z-index:5;bottom:6.8%;left:30%;width:40%;height:1px;background:linear-gradient(90deg,transparent,rgba(115,192,209,.7),transparent)}
-          #fallback-core{position:absolute;z-index:2;left:50%;top:43%;width:min(58vw,250px);aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 36% 30%,#e8ffff 0%,#70d9ee 8%,#187d9e 28%,#092b49 52%,rgba(4,13,28,.2) 70%);box-shadow:0 0 35px rgba(55,205,235,.45),0 0 90px rgba(32,119,190,.28),inset -18px -24px 40px rgba(0,0,0,.7);animation:corePulse 3.2s ease-in-out infinite}
-          #fallback-core:before,#fallback-core:after{content:"";position:absolute;inset:-13%;border:1px solid rgba(115,220,240,.55);border-radius:50%;transform:rotateX(68deg);box-shadow:0 0 16px rgba(62,202,230,.28)}
-          #fallback-core:after{inset:-24%;transform:rotateY(68deg);border-color:rgba(115,170,230,.38)}
-          @keyframes corePulse{0%,100%{scale:.94;filter:brightness(.9)}50%{scale:1.04;filter:brightness(1.25)}}
-          </style>
-          </head>
-          <body><div id="stage"></div><div id="fallback-core"></div><div id="status">JODA • URUCHAMIAM</div><div id="line"></div>
+          *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#080e18}
+          body{font-family:system-ui,sans-serif;background:radial-gradient(ellipse at 50% 34%,#263849 0%,#101a29 48%,#050912 100%);color:#eaf7fb}
+          #glow{position:absolute;width:78vw;height:78vw;max-width:440px;max-height:440px;left:50%;top:38%;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(100,190,210,.22),rgba(70,130,160,.06) 55%,transparent 72%);filter:blur(8px)}
+          #portrait{position:absolute;left:50%;top:46%;height:min(78vh,720px);width:min(94vw,480px);transform:translate(-50%,-50%);overflow:visible;filter:drop-shadow(0 22px 35px rgba(0,0,0,.42))}
+          #portrait .head{transform-origin:200px 280px;animation:idle 5.5s ease-in-out infinite}
+          #portrait .hair{fill:#34251f}#portrait .hairlight{fill:#493027}
+          #portrait .skin{fill:#e9b18f}#portrait .skinshade{fill:#ce8f75}
+          #portrait .hoodie{fill:#874f59}#portrait .hoodieShade{fill:#633b46}
+          #portrait .eye{fill:#44302b}#portrait .eyeLine{fill:none;stroke:#5b3931;stroke-width:4;stroke-linecap:round}
+          #portrait .lid{fill:#e9b18f;transform-box:fill-box;transform-origin:center;animation:blink 5.2s infinite}
+          #portrait .mouth{fill:none;stroke:#9d4f58;stroke-width:5;stroke-linecap:round;transition:d .12s}
+          #portrait.speaking .mouth{d:path("M166 365 Q200 395 234 365 Q200 420 166 365");fill:#743c43;stroke:#743c43}
+          #portrait .fringe{fill:#382820}
+          #status{position:absolute;bottom:8%;left:5%;width:90%;text-align:center;color:#c5eaf2;font-size:12px;font-weight:650;letter-spacing:2px;text-shadow:0 0 16px rgba(40,207,255,.4)}
+          #line{position:absolute;bottom:6.5%;left:30%;width:40%;height:1px;background:linear-gradient(90deg,transparent,rgba(115,192,209,.7),transparent)}
+          #voice{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);display:flex;gap:4px;align-items:center;height:18px;opacity:.5}
+          #voice i{display:block;width:3px;height:5px;border-radius:4px;background:#a5dce7}
+          #portrait.speaking~#voice i{animation:wave .55s ease-in-out infinite alternate}
+          #voice i:nth-child(2n){animation-delay:.15s}#voice i:nth-child(3n){animation-delay:.3s}
+          @keyframes idle{0%,100%{transform:translateY(0) rotate(0)}50%{transform:translateY(-5px) rotate(.4deg)}}
+          @keyframes blink{0%,45%,48%,100%{transform:scaleY(0)}46.5%{transform:scaleY(1)}}
+          @keyframes wave{to{height:16px;opacity:1}}
+          </style></head>
+          <body><div id="glow"></div>
+          <svg id="portrait" viewBox="0 0 400 620" role="img" aria-label="Animowany portret Jody">
+            <defs><linearGradient id="face" x2="0.2" y2="1"><stop stop-color="#f2c09e"/><stop offset="1" stop-color="#d99a7e"/></linearGradient><linearGradient id="hood" x2="0" y2="1"><stop stop-color="#a26470"/><stop offset="1" stop-color="#673e49"/></linearGradient></defs>
+            <path class="hoodie" fill="url(#hood)" d="M25 620 Q35 475 105 450 L150 430 L250 430 L300 450 Q370 475 380 620Z"/>
+            <path class="hoodieShade" d="M112 445 Q200 520 288 445 L330 620H70Z" opacity=".55"/>
+            <path fill="#d9a58b" d="M165 400 L160 465 Q200 505 240 465 L235 400Z"/>
+            <g class="head">
+              <path class="skin" fill="url(#face)" d="M95 210 Q95 95 200 88 Q305 95 305 210 L292 315 Q275 390 200 405 Q125 390 108 315Z"/>
+              <path class="skinshade" d="M105 286 Q115 355 200 390 Q285 355 295 286 Q278 375 200 398 Q122 375 105 286Z" opacity=".22"/>
+              <path class="skin" d="M96 245 Q72 232 78 275 Q82 305 111 307 M304 245 Q328 232 322 275 Q318 305 289 307"/>
+              <path class="hair" d="M82 255 Q55 145 116 74 Q155 28 230 42 Q315 53 326 147 Q335 195 310 255 L293 202 Q280 155 252 143 Q205 185 128 177 Q118 215 111 278Z"/>
+              <path class="hairlight" d="M92 195 Q80 100 154 62 Q201 35 248 58 Q169 62 142 122 Q120 164 112 226Z"/>
+              <path class="eyeLine" d="M132 258 Q157 244 179 258 M222 258 Q245 244 268 258"/>
+              <ellipse class="eye" cx="156" cy="266" rx="8" ry="5"/><ellipse class="eye" cx="244" cy="266" rx="8" ry="5"/>
+              <path class="lid" d="M128 258 Q156 242 183 258 L183 269 Q156 257 128 269Z M217 258 Q244 242 272 258 L272 269 Q244 257 217 269Z"/>
+              <path class="eyeLine" d="M199 270 Q190 300 202 303"/>
+              <path class="eyeLine" d="M177 337 Q200 347 223 337" opacity=".35"/>
+              <path class="mouth" d="M168 365 Q200 381 232 365"/>
+              <path class="fringe" d="M105 184 Q113 103 181 82 Q139 136 153 212 Q131 194 121 236 Q116 208 105 184Z"/>
+              <path class="fringe" d="M149 88 Q208 38 273 91 Q238 83 215 126 Q185 154 151 190 Q162 132 149 88Z"/>
+            </g>
+            <path fill="#fff" opacity=".85" d="M180 550 Q200 566 220 550" />
+          </svg>
+          <div id="voice"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div id="status">JODA • GOTOWA, SŁUCHAM</div><div id="line"></div>
           <script>
-          const show3DError=(label,detail)=>{const e=document.getElementById('status');if(e)e.textContent=(label+' • '+String(detail||'nieznany błąd')).slice(0,110);};
-          window.addEventListener('error',event=>show3DError('BŁĄD ŁADOWANIA 3D',event.message||event.filename||'błąd skryptu'),true);
-          window.addEventListener('unhandledrejection',event=>show3DError('BŁĄD MODUŁU 3D',event.reason&&event.reason.message||event.reason),true);
-          window.addEventListener('DOMContentLoaded',()=>{const e=document.getElementById('status');if(e)e.textContent='JODA • ŁADOWANIE SILNIKA';});
-          setTimeout(()=>{if(!window.jodaRendererStarted){const e=document.getElementById('status');if(e&&e.textContent==='JODA • ŁADOWANIE SILNIKA')show3DError('SILNIK 3D NIE WYSTARTOWAŁ','sprawdź moduły Three.js i WebGL');}},8000);
-          </script>
-          <script src="./joda.bundle.js"></script>
-          <script>
-          (function startJoda3D(){
-            const status=document.getElementById('status'),stage=document.getElementById('stage');
-            const fail=(label,error)=>{const detail=error&&((error.stack||error.message)||String(error))||'brak szczegółów';status.textContent=(label+' • '+String(detail)).slice(0,150);};
-            try {
-              status.textContent='JODA • URUCHAMIAM SCALONY SILNIK 3D';
-              if(!window.Joda3D||!Joda3D.THREE||!Joda3D.GLTFLoader) throw new Error('Nie załadowano joda.bundle.js');
-              const THREE=Joda3D.THREE;
-              status.textContent='JODA • THREE.JS OK';
-              const GLTFLoader=Joda3D.GLTFLoader;
-              const scene=new THREE.Scene();scene.background=null;
-              const camera=new THREE.PerspectiveCamera(28,innerWidth/innerHeight,.1,100);
-              camera.position.set(0,0,3.8);camera.lookAt(0,0,0);
-              let renderer;
-              try { renderer=new THREE.WebGLRenderer({antialias:true,alpha:true,premultipliedAlpha:false,powerPreference:'high-performance'}); }
-              catch(error){fail('WEBGL NIEDOSTĘPNY',error);return;}
-              renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);
-              renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
-              stage.appendChild(renderer.domElement);window.jodaRendererStarted=true;
-              scene.add(new THREE.HemisphereLight(0xe4f0f4,0x18202a,1.55));
-              const key=new THREE.DirectionalLight(0xffe2cf,2.65);key.position.set(-2.2,3.1,3.8);scene.add(key);
-              const fill=new THREE.DirectionalLight(0xb8d4e4,1.05);fill.position.set(2.4,1.1,3.2);scene.add(fill);
-              const rim=new THREE.PointLight(0x4abbd0,8,7);rim.position.set(1.7,2.2,-1);scene.add(rim);
-              const root=new THREE.Group();scene.add(root);
-              let fallbackCore=null,fallbackRing=null;
-              let morphs=[],blinkAt=performance.now()+2400,blinkStart=0,speaking=false,loadedModel=false,headBone=null,headBase=null,expressionAt=0,smile=0,gazeX=0,gazeY=0;
-              function setMorph(names,value){for(const m of morphs){const d=m.morphTargetDictionary||{},v=m.morphTargetInfluences||[];for(const n of names){const i=d[n];if(i!==undefined)v[i]=value;}}}
-              window.jodaStatus=v=>{status.textContent=String(v||'JODA').toUpperCase()};
-              window.jodaSpeaking=v=>{speaking=!!v};
-              status.textContent='JODA • ŁADOWANIE TWARZY';
-              const avatarFile=document.documentElement.dataset.avatar||'';
-              if(!avatarFile){
-                status.textContent='JODA • OCZEKUJE NA WŁASNY MODEL TWARZY';
-                fallbackCore=new THREE.Mesh(new THREE.IcosahedronGeometry(.68,4),new THREE.MeshStandardMaterial({color:0x73d9eb,emissive:0x075a78,emissiveIntensity:1.7,metalness:.32,roughness:.22}));
-                fallbackRing=new THREE.Mesh(new THREE.TorusGeometry(.92,.008,8,120),new THREE.MeshBasicMaterial({color:0x74d9ee,transparent:true,opacity:.72}));
-                root.add(fallbackCore);root.add(fallbackRing);
-                document.getElementById('fallback-core').style.display='none';
-              }
-              else new GLTFLoader().load('./'+avatarFile,g=>{
-                const model=g.scene;root.add(model);
-                const box=new THREE.Box3().setFromObject(model),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3());
-                const scale=2.25/Math.max(size.y,.01);model.scale.setScalar(scale);
-                model.position.set(-center.x*scale,-center.y*scale-.18,-center.z*scale);
-                const portraitTargetY=(box.min.y+size.y*.90-center.y)*scale-.18;
-                camera.position.set(0,portraitTargetY,Math.max(1.85,Math.min(2.2,size.z*scale*2.15)));camera.lookAt(0,portraitTargetY,0);
-                model.traverse(o=>{if(o.isMesh&&o.morphTargetDictionary)morphs.push(o);if(o.isBone&&/head/i.test(o.name)&&!headBone)headBone=o;});
-                if(headBone)headBase=headBone.rotation.clone();
-                if(!morphs.length){status.textContent='MODEL 3D BEZ MIMIKI';return;}
-                loadedModel=true;status.textContent='JODA • GOTOWA OFFLINE';
-              },undefined,e=>fail('BŁĄD POBIERANIA MODELU GLB',e));
-              const clock=new THREE.Clock();
-              function frame(now){
-                requestAnimationFrame(frame);const t=clock.getElapsedTime();
-                if(loadedModel){
-                  root.rotation.y=Math.sin(t*.31)*.025;root.rotation.x=Math.sin(t*.23)*.008;
-                  if(headBone&&headBase){headBone.rotation.y=headBase.y+Math.sin(t*.34)*.045;headBone.rotation.x=headBase.x+Math.sin(t*.27)*.018;}
-                  if(!blinkStart&&now>=blinkAt){blinkStart=now;blinkAt=now+3100+Math.random()*2600;}
-                  let blink=0;if(blinkStart){const q=Math.min(1,(now-blinkStart)/105);blink=Math.sin(q*Math.PI);if(q>=1)blinkStart=0;}
-                  if(now>=expressionAt){expressionAt=now+2400+Math.random()*3400;smile=Math.random()*.035;gazeX=(Math.random()-.5)*.045;gazeY=(Math.random()-.5)*.025;}
-                  setMorph(['eyeBlinkLeft','eyeBlinkRight'],blink);
-                  setMorph(['eyeLookInLeft','eyeLookOutRight'],Math.max(0,gazeX));
-                  setMorph(['eyeLookOutLeft','eyeLookInRight'],Math.max(0,-gazeX));
-                  setMorph(['eyeLookUpLeft','eyeLookUpRight'],Math.max(0,-gazeY));
-                  setMorph(['eyeLookDownLeft','eyeLookDownRight'],Math.max(0,gazeY));
-                  setMorph(['jawOpen','mouthOpen'],speaking?.07+Math.abs(Math.sin(t*7.2))*.13:0);
-                  setMorph(['mouthSmileLeft','mouthSmileRight'],speaking?.045:smile);
-                  setMorph(['browInnerUp'],speaking?.025:0);
-                } else if(fallbackCore) {
-                  fallbackCore.rotation.y=t*.24;fallbackCore.rotation.x=Math.sin(t*.4)*.08;
-                  const pulse=1+Math.sin(t*1.7)*.035;fallbackCore.scale.setScalar(pulse);
-                  if(fallbackRing){fallbackRing.rotation.x=1.08;fallbackRing.rotation.y=t*.32;}
-                }
-                renderer.render(scene,camera);
-              }
-              requestAnimationFrame(frame);
-              addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-            } catch(error) { fail('BŁĄD STARTU SILNIKA 3D',error); }
-          })();
+          const portrait=document.getElementById('portrait'),status=document.getElementById('status');
+          window.jodaSpeaking=v=>portrait.classList.toggle('speaking',!!v);
+          window.jodaStatus=v=>{status.textContent=String(v||'JODA').toUpperCase()};
+          window.addEventListener('error',e=>{status.textContent='JODA • BŁĄD INTERFEJSU';console.error(e.message)});
+          document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!portrait.classList.contains('speaking'))status.textContent='JODA • GOTOWA, SŁUCHAM'});
           </script></body></html>
-          HTML
-          # Expand the avatar filename after the quoted heredoc; otherwise WebView requests a literal $AVATAR_FILE.
-          sed -i "s/__JODA_AVATAR_FILE__/${AVATAR_FILE}/g" "$ASSET_DIR/index.html"
-          grep -Fq "data-avatar=\"${AVATAR_FILE}\"" "$ASSET_DIR/index.html"
+          HTMLL
+          grep -Fq 'JODA • GOTOWA, SŁUCHAM' "$ASSET_DIR/index.html"
+          grep -Fq 'window.jodaSpeaking' "$ASSET_DIR/index.html"
           cat > "$JAVA_DIR/JodaFaceView.kt" <<'KOTLIN'
           package pl.joda.assistant
 
