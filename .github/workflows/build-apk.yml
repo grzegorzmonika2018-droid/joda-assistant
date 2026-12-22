@@ -975,6 +975,7 @@ jobs:
               fun modelFile(context: Context): File = File(context.applicationContext.filesDir, MODEL_NAME)
               fun isModelDownloaded(context: Context): Boolean = modelFile(context).let { it.exists() && it.length() >= MIN_MODEL_BYTES }
 
+              // Resumable HTTP Range downloader; keep partial bytes between retries.
               fun download(context: Context, onProgress: (Int) -> Unit = {}): Boolean {
                   val target = modelFile(context)
                   if (isModelDownloaded(context)) return true
