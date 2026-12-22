@@ -4034,9 +4034,10 @@ jobs:
             AVATAR_FILE="joda-wife.glb"
             echo "Using custom JODA avatar from avatar/joda-wife.glb"
           else
-            # Never substitute another person's face for the approved JODA likeness.
-            AVATAR_FILE=""
-            echo "No approved wife-specific GLB is available; leaving the identity renderer without a human fallback."
+            # A blank/orb fallback is not an acceptable JODA release.
+            echo "ERROR: Missing approved rigged avatar. Expected avatar/joda-wife.glb and avatar/LICENSE.txt."
+            echo "Refusing to publish another APK without the agreed 3D character."
+            exit 1
           fi
           echo "AVATAR_FILE=$AVATAR_FILE" >> "$GITHUB_ENV"
           # Bundle Three.js and GLTFLoader locally: the face renderer must work without internet.
@@ -4084,7 +4085,7 @@ jobs:
           from pathlib import Path
           avatar_file=os.environ.get("AVATAR_FILE","")
           if not avatar_file:
-              print("No human avatar bundled: waiting for the approved JODA likeness; no stock face will be substituted.")
+              raise SystemExit("Release blocked: no approved JODA GLB avatar was bundled.")
           else:
               p=Path(os.environ["PROJECT_DIR"])/"app/src/main/assets/joda"/avatar_file
               data=p.read_bytes()
