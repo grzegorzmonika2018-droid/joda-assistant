@@ -5395,9 +5395,11 @@ jobs:
           # Acknowledge the wake phrase aloud, then ignore the speaker's own audio
           # briefly so it cannot be transcribed as the user's command.
           if "var ignoreCommandUntil = 0L" not in s:
-              old = "                      var lastLevelNotice = 0L"
-              if old not in s: raise SystemExit("Missing Vosk loop timing anchor")
-              s = s.replace(old, old + "\n                      var ignoreCommandUntil = 0L", 1)
+              import re
+              match = re.search(r"(?m)^(\s*)var lastLevelNotice = 0L\s*$", s)
+              if not match: raise SystemExit("Missing Vosk loop timing anchor")
+              indent = match.group(1)
+              s = s[:match.end()] + "\n" + indent + "var ignoreCommandUntil = 0L" + s[match.end():]
           old = '                                      updateNotification("JODA usłyszała hasło — powiedz polecenie")'
           new = '''                                      ignoreCommandUntil = now + 1700L
                                       Log.i(TAG, "Wake word detected; entering command mode")
