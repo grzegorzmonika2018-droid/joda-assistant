@@ -1897,8 +1897,7 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."
-                  val old = memory()
+              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()
                   val kept = JSONArray()
                   var removed = 0
                   for (i in 0 until old.length()) {
@@ -3797,8 +3796,7 @@ jobs:
                   paint.shader = android.graphics.LinearGradient(70f, 500f, 350f, 690f,
                       intArrayOf(0xFF12364B.toInt(), 0xFF69C9DB.toInt(), 0xFF10283B.toInt()),                      null, android.graphics.Shader.TileMode.CLAMP)
                   val shoulders = android.graphics.Path().apply {                      moveTo(165f, 475f); lineTo(255f, 475f); lineTo(280f, 545f)
-                      cubicTo(340f, 560f, 390f, 600f, 410f, 665f)
-                      lineTo(410f, 700f); lineTo(10f, 700f); lineTo(10f, 665f)
+                      cubicTo(340f, 560f, 390f, 600f, 410f, 665f)                      lineTo(410f, 700f); lineTo(10f, 700f); lineTo(10f, 665f)
                       cubicTo(30f, 600f, 80f, 560f, 140f, 545f); close()
                   }
                   c.drawPath(shoulders, paint)
@@ -5483,44 +5481,50 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os
+          import os, re
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
           if "private var jodaCpuWakeLock: PowerManager.WakeLock? = null" not in s:
-              anchor = "class WakeWordService : Service() {"
-              if anchor not in s: raise SystemExit("Brak klasy WakeWordService")
-              s = s.replace(anchor, anchor + "\n              private var jodaCpuWakeLock: PowerManager.WakeLock? = null", 1)
+              m = re.search(r"(?m)^(\s*)class WakeWordService : Service\(\) \{", s)
+              if not m: raise SystemExit("Brak deklaracji WakeWordService")
+              s = s[:m.end()] + "\n" + m.group(1) + "    private var jodaCpuWakeLock: PowerManager.WakeLock? = null" + s[m.end():]
           if "JODA:ContinuousVoiceWakeLock" not in s:
-              anchor = "override fun onCreate() {\n                  super.onCreate()"
-              if anchor not in s: raise SystemExit("Brak onCreate finalnej usługi głosowej")
-              insert = """override fun onCreate() {
-                  super.onCreate()
-                  // A microphone foreground service alone does not guarantee CPU wakefulness
-                  // after display-off. Hold a partial wake lock while this service is active.
-                  jodaCpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
-                      .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JODA:ContinuousVoiceWakeLock").apply {
-                          setReferenceCounted(false)
-                          acquire()
-                      }"""
-              s = s.replace(anchor, insert, 1)
+              # Acquire only after Android has accepted the microphone foreground service.
+              m = re.search(r"(?m)^(\s*)else startForeground\(NOTIFICATION_ID, n\)\s*$", s)
+              if not m: raise SystemExit("Brak końcowego startForeground w onCreate; nie zmieniam cyklu życia usługi.")
+              indent = m.group(1)
+              block = """
+          try {
+              jodaCpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
+                  .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JODA:ContinuousVoiceWakeLock").apply {
+                      setReferenceCounted(false)
+                      acquire()
+                  }
+          } catch (e: Exception) {
+              Log.e(TAG, "Nie udało się przejąć blokady CPU; usługa mikrofonu działa dalej", e)
+          }"""
+              s = s[:m.end()] + "\n" + "\n".join(indent + line if line else "" for line in block.strip("\n").splitlines()) + s[m.end():]
           if "jodaCpuWakeLock?.let { if (it.isHeld) it.release() }" not in s:
-              anchor = "override fun onDestroy() {"
-              if anchor not in s: raise SystemExit("Brak onDestroy finalnej usługi głosowej")
-              s = s.replace(anchor, """override fun onDestroy() {
-                  try {
-                      jodaCpuWakeLock?.let { if (it.isHeld) it.release() }
-                  } catch (e: Exception) {
-                      Log.w(TAG, "Nie udało się zwolnić blokady CPU", e)
-                  } finally {
-                      jodaCpuWakeLock = null
-                  }""", 1)
+              m = re.search(r"(?m)^(\s*)override fun onDestroy\(\) \{", s)
+              if not m: raise SystemExit("Brak onDestroy w WakeWordService")
+              indent = m.group(1)
+              release = """
+          try {
+              jodaCpuWakeLock?.let { if (it.isHeld) it.release() }
+          } catch (e: Exception) {
+              Log.w(TAG, "Nie udało się zwolnić blokady CPU", e)
+          } finally {
+              jodaCpuWakeLock = null
+          }"""
+              s = s[:m.end()] + "\n" + "\n".join(indent + line if line else "" for line in release.strip("\n").splitlines()) + s[m.end():]
           manifest = (Path(os.environ["PROJECT_DIR"]) / "app/src/main/AndroidManifest.xml").read_text()
           checks = {
               "wake lock field": "private var jodaCpuWakeLock: PowerManager.WakeLock? = null" in s,
-              "wake lock acquired": "JODA:ContinuousVoiceWakeLock" in s and "acquire()" in s,
-              "wake lock released": "jodaCpuWakeLock?.let { if (it.isHeld) it.release() }" in s,
+              "wake lock acquired after foreground promotion": "JODA:ContinuousVoiceWakeLock" in s and "acquire()" in s,
+              "wake lock released on service destroy": "jodaCpuWakeLock?.let { if (it.isHeld) it.release() }" in s,
               "wake lock permission": "android.permission.WAKE_LOCK" in manifest,
+              "safe fallback if wake lock unavailable": "usługa mikrofonu działa dalej" in s,
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
