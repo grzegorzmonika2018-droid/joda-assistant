@@ -5429,7 +5429,7 @@ jobs:
           for attempt in 1 2 3 4; do
             echo "Gradle build — próba $attempt/4"
             # Repair literal backslash-n sequences introduced by earlier generated Kotlin patches.
-          # Run after every source transformation and before Kotlin compilation.
+          # Run after every source transformation and before Kotlin compilation (final safety pass).
           python3 - <<'PY'
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
