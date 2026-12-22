@@ -5555,9 +5555,12 @@ jobs:
                                   }
                               }
           """
-              listener_close = block.rfind("})")
-              if listener_close < 0:
-                  raise SystemExit("Nie znaleziono końca listenera TTS do dodania onStop")
+              # The brace scanner above returns the object body through its final
+              # closing brace; the call's closing parenthesis is outside this slice.
+              # Insert immediately before that final brace, not before a nonexistent "})".
+              if not block.endswith("}"):
+                  raise SystemExit("Listener TTS nie kończy się klamrą obiektu")
+              listener_close = len(block) - 1
               block = block[:listener_close] + stop_callback + block[listener_close:]
           required = [
               "override fun onStart(utteranceId: String?) { ttsSpeaking = true }",
