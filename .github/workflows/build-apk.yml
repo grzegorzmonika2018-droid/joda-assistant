@@ -5544,10 +5544,23 @@ jobs:
               "override fun onError(utteranceId: String?, errorCode: Int) {",
               "override fun onError(utteranceId: String?, errorCode: Int) {\n                                  ttsSpeaking = false"
           )
+          # Release the microphone gate if Android interrupts an utterance (e.g. QUEUE_FLUSH).
+          if "override fun onStop(utteranceId: String?, interrupted: Boolean)" not in block:
+              stop_callback = """                              override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                                  ttsSpeaking = false
+                                  if (utteranceId == "joda_wake_prompt") handler.post {
+                                      promptPlaying = false
+                                      commandRequested = true
+                                      updateNotification("JODA słucha polecenia — mów teraz")
+                                  }
+                              }
+          """
+              block = block.replace("\n                          })", "\n" + stop_callback + "                          })", 1)
           required = [
               "override fun onStart(utteranceId: String?) { ttsSpeaking = true }",
               "override fun onDone(utteranceId: String?) {\n                                  ttsSpeaking = false",
               "override fun onError(utteranceId: String?) {\n                                  ttsSpeaking = false",
+              "override fun onStop(utteranceId: String?, interrupted: Boolean)",
               'if (utteranceId == "joda_wake_prompt")'
           ]
           missing = [x for x in required if x not in block]
@@ -5562,6 +5575,8 @@ jobs:
               raise SystemExit("Brak blokady echa w pętli mikrofonu")
           if "ttsSpeaking = false" not in block:
               raise SystemExit("Brak zwolnienia blokady mikrofonu po TTS")
+          if "override fun onStop(utteranceId: String?, interrupted: Boolean)" not in block:
+              raise SystemExit("Brak zwolnienia blokady mikrofonu po przerwaniu TTS")
           p.write_text(s)
           print("PASS: TTS kończy mowę i zwalnia mikrofon; JODA może ponownie słuchać po odpowiedzi.")
           PY
