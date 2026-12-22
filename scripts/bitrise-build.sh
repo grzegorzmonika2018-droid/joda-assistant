@@ -3486,8 +3486,9 @@ if "@Volatile private var promptPlaying = false" not in t:
 anchor = "                          ttsReady = result >= TextToSpeech.LANG_AVAILABLE".strip()
 listener = """                          ttsReady = result >= TextToSpeech.LANG_AVAILABLE
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {}
+                    override fun onStart(utteranceId: String?) { ttsSpeaking = true }
                     override fun onDone(utteranceId: String?) {
+                    ttsSpeaking = false
                         if (utteranceId == "joda_wake_prompt") handler.post {
                             promptPlaying = false
                             commandRequested = true
@@ -3495,12 +3496,14 @@ listener = """                          ttsReady = result >= TextToSpeech.LANG_A
                         }
                     }
                     override fun onError(utteranceId: String?) {
+                    ttsSpeaking = false
                         if (utteranceId == "joda_wake_prompt") handler.post {
                             promptPlaying = false
                             commandRequested = true
                         }
                     }
                     override fun onError(utteranceId: String?, errorCode: Int) {
+                    ttsSpeaking = false
                         if (utteranceId == "joda_wake_prompt") handler.post {
                             promptPlaying = false
                             commandRequested = true
