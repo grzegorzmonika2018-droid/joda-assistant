@@ -1897,8 +1897,20 @@ jobs:
                   return "Zapamiętane informacje JODY:\n" + matches.joinToString("\n") { "• " + it.optString("text") }
               }
 
-              fun forget(query: String): String {                  val q = norm(query)                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."                  val old = memory()                  val kept = JSONArray()                  var removed = 0                  for (i in 0 until old.length()) {                      val item = old.optJSONObject(i) ?: continue                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)                  }                  prefs.edit().putString("facts", kept.toString()).apply()                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."                      else "Nie znalazłem informacji do usunięcia."              }
-
+              fun forget(query: String): String {
+                  val q = norm(query)
+                  if (q.isBlank()) return "Podaj fragment informacji, którą mam usunąć."
+                  val old = memory()
+                  val kept = JSONArray()
+                  var removed = 0
+                  for (i in 0 until old.length()) {
+                      val item = old.optJSONObject(i) ?: continue
+                      if (norm(item.optString("text")).contains(q)) removed++ else kept.put(item)
+                  }
+                  prefs.edit().putString("facts", kept.toString()).apply()
+                  return if (removed > 0) "Usunąłem $removed pasujących informacji z lokalnej pamięci JODY."
+                      else "Nie znalazłem informacji do usunięcia."
+              }
               fun clearFacts(): String {
                   prefs.edit().remove("facts").apply()
                   return "Wyczyściłem pamięć faktów JODY. Dziennik rozmów i nauczone zasady pozostały bez zmian."
@@ -3797,8 +3809,7 @@ jobs:
                   }                  paint.style = Paint.Style.FILL
                   // face
                   paint.shader = android.graphics.LinearGradient(95f, 155f, 325f, 520f,                      intArrayOf(0xFFE0FBFA.toInt(), 0xFF72B8C8.toInt(), 0xFF24536B.toInt()),
-                      null, android.graphics.Shader.TileMode.CLAMP)
-                  c.drawOval(RectF(94f, 115f, 326f, 535f), paint)
+                      null, android.graphics.Shader.TileMode.CLAMP)                  c.drawOval(RectF(94f, 115f, 326f, 535f), paint)
                   paint.shader = null
                   paint.color = 0xAA7CEBFA.toInt()
                   paint.style = Paint.Style.STROKE
