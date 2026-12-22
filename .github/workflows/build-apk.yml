@@ -4832,15 +4832,15 @@ jobs:
           if "var enhancer: JodaAudioEnhancer? = null" not in final_loop:
               final_loop = final_loop.replace(
                   "var command: Recognizer? = null",
-                  "var command: Recognizer? = null\\n                  var enhancer: JodaAudioEnhancer? = null", 1)
+                  "var command: Recognizer? = null\n                  var enhancer: JodaAudioEnhancer? = null", 1)
           if "enhancer = JodaAudioEnhancer(localRecorder.audioSessionId)" not in final_loop:
               final_loop = final_loop.replace(
                   "recorder = localRecorder",
-                  "recorder = localRecorder\\n                      enhancer = JodaAudioEnhancer(localRecorder.audioSessionId)", 1)
+                  "recorder = localRecorder\n                      enhancer = JodaAudioEnhancer(localRecorder.audioSessionId)", 1)
           if "enhancer?.process(buffer, count)" not in final_loop:
               final_loop = final_loop.replace(
                   "if (count == 0) continue",
-                  "if (count == 0) continue\\n                          enhancer?.process(buffer, count)", 1)
+                  "if (count == 0) continue\n                          enhancer?.process(buffer, count)", 1)
           if "enhancer?.release()" not in final_loop:
               final_loop = final_loop.replace(
                   "try { recorder?.stop() } catch (_: Exception) {}",
