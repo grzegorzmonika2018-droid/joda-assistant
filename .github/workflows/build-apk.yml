@@ -1469,6 +1469,16 @@ jobs:
                       var commandMode = commandRequested
                       var commandStarted = 0L
                       var lastVoice = 0L
+                      // ACTION_LISTEN_ONCE may arrive before the Vosk loop starts.
+                      // In that case commandMode is already true, so create its recognizer
+                      // here rather than entering the command branch with command == null.
+                      if (commandMode) {
+                          commandRequested = false
+                          commandStarted = SystemClock.elapsedRealtime()
+                          lastVoice = commandStarted
+                          command = Recognizer(activeModel, 16000.0f)
+                          updateNotification("JODA słucha polecenia — mów teraz")
+                      }
                       var commandText = StringBuilder()
                       var lastPartial = ""
                       var lastWakeAt = 0L
@@ -4927,6 +4937,14 @@ jobs:
           final_loop = final_loop.replace(
               'updateNotification("JODA przetwarza polecenie")',
               'updateNotification("Rozpoznano: " + spoken.take(70) + " — JODA odpowiada")', 1)
+          # A one-shot listen request can start the loop already in command mode.
+          # Fail the build if its recognizer is not initialized before the first frame.
+          startup_guard = final_loop.find("var commandMode = commandRequested")
+          command_guard = final_loop.find("if (commandMode) {", startup_guard)
+          recognizer_init = final_loop.find("command = Recognizer(activeModel, 16000.0f)", startup_guard)
+          loop_start = final_loop.find("while (running.get()", startup_guard)
+          if startup_guard < 0 or command_guard < 0 or recognizer_init < command_guard or loop_start < recognizer_init:
+              raise SystemExit("Brak inicjalizacji Recognizera dla ACTION_LISTEN_ONCE przed pętlą audio")
           required_vad = [
               "val rawRms =", "val frameRms = rawRms", "val rms = rawRms",
               "rms > 45.0", "rms > 35.0", "val noSpeechTimeout =",
