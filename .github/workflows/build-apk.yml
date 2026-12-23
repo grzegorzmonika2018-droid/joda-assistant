@@ -5918,9 +5918,9 @@ jobs:
               raise SystemExit("Brak aktualizacji znacznika aktywności głosu")
           import re
           route_pattern = re.compile(
-              r'(?m)^([ \t]*)val phone = DarekPhoneActions\.handle\(this, message\)\s*\n'
-              r'[ \t]*val local = phone \?: DarekCore\(this\)\.handleLocalCommand\(message\)\s*\n'
-              r'[ \t]*val reply = local \?: DarekLocalAI\.answer\(this, message\)\s*\n'
+              r'(?m)^([ \t]*)val phone = DarekPhoneActions\.handle\(this, message\)[ \t]*\n'
+              r'[ \t]*val local = phone \?: DarekCore\(this\)\.handleLocalCommand\(message\)[ \t]*\n'
+              r'[ \t]*val reply = local \?: DarekLocalAI\.answer\(this, message\)[ \t]*\n'
               r'[ \t]*handler\.post \{ speak\(reply\) \}'
           )
           route_match = route_pattern.search(w)
