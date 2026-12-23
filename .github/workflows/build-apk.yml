@@ -5961,33 +5961,49 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os, re
+          import os
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           w = p.read_text()
-          pattern = r"Recognizer\\(activeModel,\\s*16000\\.0f,\\s*WAKE_WORD_GRAMMAR\\)"
-          w, n = re.subn(pattern, "Recognizer(activeModel, 16000.0f)", w, count=1)
-          if n == 0 and "Recognizer(activeModel, 16000.0f)" not in w:
-              raise SystemExit("Nie znaleziono rozpoznawalnego konstruktora Vosk dla nasłuchu hasła.")
-          if n > 1:
-              raise SystemExit("Znaleziono więcej niż jeden konstruktor Vosk z gramatyką.")
-          old = 'return words.any { it == "joda" || it == "yoda" || it == "darek" }'
-          new = 'return words.any { it in setOf("joda", "yoda", "darek", "jota", "ioda", "jode", "jodo", "joga") }'
-          if old in w:
-              w = w.replace(old, new, 1)
-          elif new not in w:
-              raise SystemExit("Nie znaleziono jednoznacznego testu hasła Joda.")
+          # Patch the FINAL active listener, not an obsolete generated service.
+          start = w.find("private fun audioLoop()")
+          end = w.find("private fun isWake(", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Nie znaleziono aktywnej pętli audioLoop JODY")
+          loop = w[start:end]
+          if "wake = Recognizer(activeModel, 16000.0f)" not in loop:
+              raise SystemExit("Aktywny nasłuch nie używa pełnego polskiego modelu Vosk")
+          if "isWake(phrase)" not in loop or "isWake(partial)" not in loop:
+              raise SystemExit("Aktywna pętla nie sprawdza wyniku końcowego i częściowego hasła")
+          # The active service already uses an unrestricted recognizer. Extend only
+          # its phonetic matcher; do not touch the obsolete legacy service above.
+          matcher_start = w.find("private fun isWake(")
+          matcher_end = w.find("private fun answer(", matcher_start)
+          if matcher_start < 0 or matcher_end < 0:
+              raise SystemExit("Nie znaleziono funkcji isWake aktywnej usługi")
+          matcher = w[matcher_start:matcher_end]
+          if 'it == "darek"' not in matcher:
+              if 'it == "jodo"' not in matcher:
+                  raise SystemExit("Nie znaleziono kotwicy wariantów fonetycznych Joda")
+              matcher = matcher.replace('it == "jodo"', 'it == "jodo" || it == "darek"', 1)
+              w = w[:matcher_start] + matcher + w[matcher_end:]
           required = [
-              "Recognizer(activeModel, 16000.0f)",
-              new,
-              "if (containsWake(text)) wakeUp()",
-              "if (containsWake(partial)) wakeUp()",
+              "wake = Recognizer(activeModel, 16000.0f)",
+              "if (isWake(phrase)",
+              "if (isWake(partial)",
+              'it == "joda"',
+              'it == "darek"',
+              'it == "jota"',
+              'it == "ioda"',
+              'it == "jode"',
+              'it == "jodo"',
+              'it == "joga"',
           ]
-          missing = [x for x in required if x not in w]
+          missing = [item for item in required if item not in w]
           if missing:
-              raise SystemExit("Kontrola poprawki wybudzania nie przeszła: " + repr(missing))
+              raise SystemExit("Kontrola aktywnego wybudzania nie przeszła: " + repr(missing))
           p.write_text(w)
-          print("PASS: nieograniczony słownik Vosk + warianty fonetyczne hasła Joda")
+          print("PASS: aktywny listener Vosk bez gramatyki + warianty fonetyczne hasła Joda")
           PY
 
       - name: Restore persistent JODA debug signing identity
