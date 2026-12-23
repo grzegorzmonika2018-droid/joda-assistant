@@ -5870,6 +5870,72 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Fix JODA command handoff, local clock and speech capture
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          engine = root / "JodaNativeEngine.kt"
+          s = engine.read_text()
+          if "enum class Domain { MEMORY, MATH, PLAN, DIAGNOSIS, STATUS, HELP, UNKNOWN }" not in s:
+              raise SystemExit("Nieoczekiwany enum JodaNativeEngine.Domain — przerywam bez zgadywania.")
+          s = s.replace(
+              "enum class Domain { MEMORY, MATH, PLAN, DIAGNOSIS, STATUS, HELP, UNKNOWN }",
+              "enum class Domain { TIME, MEMORY, MATH, PLAN, DIAGNOSIS, STATUS, HELP, UNKNOWN }", 1)
+          marker = "                  val checks = listOf(\n"
+          if marker not in s: raise SystemExit("Brak listy intencji JodaNativeEngine")
+          s = s.replace(marker, marker +
+              '                      Domain.TIME to listOf("ktora jest godzina", "jaka jest godzina", "podaj godzine", "aktualna godzina", "ktora godzina", "powiedz godzine"),\n', 1)
+          marker = "              fun respond(input: String): String? = when (decide(input).domain) {\n"
+          if marker not in s: raise SystemExit("Brak routera odpowiedzi JodaNativeEngine")
+          s = s.replace(marker, marker +
+              '                  Domain.TIME -> "Jest godzina " + java.text.SimpleDateFormat("HH:mm", Locale("pl", "PL")).format(java.util.Date()) + "."\n', 1)
+          if "Domain.TIME ->" not in s or 'Domain.TIME to listOf("ktora jest godzina"' not in s:
+              raise SystemExit("Nie udało się dodać lokalnej obsługi godziny")
+          engine.write_text(s)
+
+          service = root / "WakeWordService.kt"
+          w = service.read_text()
+          old = "if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {"
+          new = "if (now - commandStarted > 45000 || (!hasSpeech && now - commandStarted > 8000) || (hasSpeech && now - lastVoice > 1800)) {"
+          if old not in w: raise SystemExit("Nie znaleziono dokładnego limitu ciszy w aktywnej pętli audio")
+          w = w.replace(old, new, 1)
+          if "if (rms > 180.0) lastVoice = now" not in w:
+              raise SystemExit("Nie znaleziono progu VAD dla poleceń")
+          w = w.replace("if (rms > 180.0) lastVoice = now", "if (rms > 110.0) lastVoice = now", 1)
+          if "if (rms > 100.0) lastVoice = now" not in w:
+              raise SystemExit("Nie znaleziono progu VAD dla wyników częściowych")
+          w = w.replace("if (rms > 100.0) lastVoice = now", "if (rms > 65.0) lastVoice = now", 1)
+          old_route = """                          val phone = DarekPhoneActions.handle(this, message)
+                          val local = phone ?: DarekCore(this).handleLocalCommand(message)
+                          val reply = local ?: DarekLocalAI.answer(this, message)
+                          handler.post { speak(reply) }"""
+          new_route = """                          updateNotification("JODA rozpoznała: " + message.take(65))
+                          val phone = DarekPhoneActions.handle(this, message)
+                          val native = JodaNativeEngine(this).respond(message)
+                          val local = phone ?: native ?: DarekCore(this).handleLocalCommand(message)
+                          val reply = local ?: DarekLocalAI.answer(this, message)
+                          handler.post { speak(reply) }"""
+          if old_route not in w: raise SystemExit("Nie znaleziono dokładnego routera odpowiedzi audio")
+          w = w.replace(old_route, new_route, 1)
+          checks = {
+              "lokalna domena godziny": "Domain.TIME" in s and "SimpleDateFormat(\"HH:mm\"" in s,
+              "frazy polskiego pytania o godzinę": "ktora jest godzina" in s and "jaka jest godzina" in s,
+              "lokalny silnik włączony do ścieżki głosowej": "JodaNativeEngine(this).respond(message)" in w,
+              "8 sekund na rozpoczęcie polecenia": "now - commandStarted > 8000" in w,
+              "45 sekund maksymalnego okna polecenia": "now - commandStarted > 45000" in w,
+              "łagodniejszy próg wykrywania mowy": "rms > 110.0" in w and "rms > 65.0" in w,
+              "rozpoznany tekst widoczny w powiadomieniu": 'JODA rozpoznała: " + message.take(65)' in w,
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola naprawy ścieżki poleceń JODY nie przeszła")
+          service.write_text(w)
+          PY
+
       - name: Restore persistent JODA debug signing identity
         uses: actions/cache/restore@v4
         with:
