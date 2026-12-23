@@ -5957,6 +5957,36 @@ jobs:
           service.write_text(w)
           PY
 
+      - name: Harden JODA wake-word recognition against Polish Vosk variants
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          w = p.read_text()
+          old = "Recognizer(activeModel, 16000.0f, WAKE_WORD_GRAMMAR)"
+          if w.count(old) != 1:
+              raise SystemExit("Oczekiwano dokładnie jednego recognizera wybudzania Vosk; przerwano bez zgadywania.")
+          w = w.replace(old, "Recognizer(activeModel, 16000.0f)", 1)
+          old_match = 'return words.any { it == "joda" || it == "yoda" || it == "darek" }'
+          new_match = 'return words.any { it in setOf("joda", "yoda", "darek", "jota", "ioda", "jode", "jodo", "joga") }'
+          if w.count(old_match) != 1:
+              raise SystemExit("Nie znaleziono jednoznacznego testu hasła Joda.")
+          w = w.replace(old_match, new_match, 1)
+          required = [
+              "Recognizer(activeModel, 16000.0f)",
+              'it in setOf("joda", "yoda", "darek", "jota", "ioda", "jode", "jodo", "joga")',
+              "if (containsWake(text)) wakeUp()",
+              "if (containsWake(partial)) wakeUp()",
+          ]
+          missing = [x for x in required if x not in w]
+          if missing:
+              raise SystemExit("Kontrola poprawki wybudzania nie przeszła: " + repr(missing))
+          p.write_text(w)
+          print("PASS: pełny słownik Vosk + warianty fonetyczne hasła Joda")
+          PY
+
       - name: Restore persistent JODA debug signing identity
         uses: actions/cache/restore@v4
         with:
