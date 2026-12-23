@@ -6040,12 +6040,12 @@ jobs:
               helper = (
                   indent + "private fun isWakeAlternative(raw: String): Boolean {\n" +
                   indent + "    val alternatives = try {\n" +
-                  indent + "        org.json.JSONObject(raw).optJSONArray(\\"alternatives\\")\n" +
+                  indent + "        org.json.JSONObject(raw).optJSONArray(\"alternatives\")\n" +
                   indent + "    } catch (_: Exception) {\n" +
                   indent + "        null\n" +
                   indent + "    } ?: return false\n" +
                   indent + "    for (i in 0 until alternatives.length()) {\n" +
-                  indent + "        val candidate = alternatives.optJSONObject(i)?.optString(\\"text\\").orEmpty()\n" +
+                  indent + "        val candidate = alternatives.optJSONObject(i)?.optString(\"text\").orEmpty()\n" +
                   indent + "        if (isWake(candidate)) return true\n" +
                   indent + "    }\n" +
                   indent + "    return false\n" +
