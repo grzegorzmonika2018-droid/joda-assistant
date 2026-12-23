@@ -5903,18 +5903,19 @@ jobs:
 
           service = root / "WakeWordService.kt"
           w = service.read_text()
-          import re
-          timeout_pattern = re.compile(r"if\\s*\\(\\s*now\\s*-\\s*commandStarted\\s*>\\s*\\d+L?\\s*\\|\\|\\s*hasSpeech\\s*&&\\s*now\\s*-\\s*lastVoice\\s*>\\s*\\d+L?\\s*\\)\\s*\\{")
-          timeout_match = timeout_pattern.search(w)
-          if not timeout_match:
-              candidates = [line.strip() for line in w.splitlines() if "commandStarted" in line and "lastVoice" in line]
-              raise SystemExit("Nie znaleziono warunku końca wypowiedzi; znalezione linie: " + repr(candidates[:8]))
-          new_timeout = "if (now - commandStarted > 45000 || (!hasSpeech && now - commandStarted > 8000) || (hasSpeech && now - lastVoice > 1800)) {"
-          w = w[:timeout_match.start()] + new_timeout + w[timeout_match.end():]
-          w, n = re.subn(r"if\\s*\\(\\s*rms\\s*>\\s*180(?:\\.0)?\\s*\\)\\s*lastVoice\\s*=\\s*now", "if (rms > 110.0) lastVoice = now", w, count=1)
-          if n != 1: raise SystemExit("Nie znaleziono progu VAD dla poleceń")
-          w, n = re.subn(r"if\\s*\\(\\s*rms\\s*>\\s*100(?:\\.0)?\\s*\\)\\s*lastVoice\\s*=\\s*now", "if (rms > 65.0) lastVoice = now", w, count=1)
-          if n != 1: raise SystemExit("Nie znaleziono progu VAD dla wyników częściowych")
+          lines = w.splitlines()
+          timeout_lines = [i for i, line in enumerate(lines) if line.lstrip().startswith("if") and "commandStarted" in line and "lastVoice" in line]
+          if len(timeout_lines) != 1:
+              candidates = [line.strip() for line in lines if "commandStarted" in line and "lastVoice" in line]
+              raise SystemExit("Warunek końca wypowiedzi nie jest jednoznaczny: " + repr(candidates[:8]))
+          i = timeout_lines[0]
+          indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+          lines[i] = indent + "if (now - commandStarted > 45000 || noSpeechTimeout || (hasSpeech && now - lastVoice > 1800)) {"
+          w = "\n".join(lines) + ("\n" if w.endswith("\n") else "")
+          if "noSpeechTimeout" not in w or "lastVoice > 1800" not in w:
+              raise SystemExit("Nie udało się ustawić bezpiecznego końca przechwytywania mowy")
+          if "lastVoice = now" not in w:
+              raise SystemExit("Brak aktualizacji znacznika aktywności głosu")
           old_route = """                          val phone = DarekPhoneActions.handle(this, message)
                           val local = phone ?: DarekCore(this).handleLocalCommand(message)
                           val reply = local ?: DarekLocalAI.answer(this, message)
