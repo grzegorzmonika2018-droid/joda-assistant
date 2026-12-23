@@ -6033,14 +6033,14 @@ jobs:
               raise SystemExit("Nie znaleziono warunku końcowego rozpoznania hasła")
           s = s[:start] + loop + s[end:]
           if "private fun isWakeAlternative(raw: String): Boolean" not in s:
-              m = re.search(r"(?m)^(\s*)private fun answer\\(message: String\\) \\{", s)
+              m = re.search(r"(?m)^(\s*)private fun answer\(message: String\) \{", s)
               if not m:
                   raise SystemExit("Nie znaleziono metody answer() w aktywnej usłudze")
               indent = m.group(1)
               helper = (
                   indent + "private fun isWakeAlternative(raw: String): Boolean {\n" +
                   indent + "    val alternatives = try {\n" +
-                  indent + "        JSONObject(raw).optJSONArray(\\"alternatives\\")\n" +
+                  indent + "        org.json.JSONObject(raw).optJSONArray(\\"alternatives\\")\n" +
                   indent + "    } catch (_: Exception) {\n" +
                   indent + "        null\n" +
                   indent + "    } ?: return false\n" +
