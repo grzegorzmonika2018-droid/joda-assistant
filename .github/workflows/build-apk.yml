@@ -5660,6 +5660,80 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Recover JODA microphone loop after Android audio interruptions
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          if "private fun audioLoop()" not in s or "private fun startAudioLoop()" not in s:
+              raise SystemExit("Brak aktywnej pętli audio — nie dodaję restartu do niewłaściwej usługi")
+          if "val localRecorder = createRecorder()" not in s:
+              raise SystemExit("Aktywna pętla nie korzysta z kontrolowanego wyboru źródła mikrofonu")
+          if "private var audioRestartAttempt = 0" not in s:
+              anchor = "              private var audioThread: Thread? = null"
+              if anchor not in s:
+                  raise SystemExit("Brak pola audioThread")
+              s = s.replace(anchor, anchor + "\n              @Volatile private var audioRestartAttempt = 0", 1)
+          if "private fun scheduleAudioRestart()" not in s:
+              anchor = "              private fun startAudioLoop() {"
+              method = """              private fun scheduleAudioRestart() {
+                  if (!running.get() || model == null) return
+                  val attempt = audioRestartAttempt.coerceAtMost(4)
+                  val delayMs = (2000L shl attempt).coerceAtMost(30000L)
+                  audioRestartAttempt = (attempt + 1).coerceAtMost(4)
+                  updateNotification("JODA przywraca mikrofon — ponowienie za " + (delayMs / 1000L) + " s")
+                  handler.postDelayed({
+                      if (!running.get()) return@postDelayed
+                      if (audioThread?.isAlive == true) {
+                          scheduleAudioRestart()
+                      } else {
+                          startAudioLoop()
+                      }
+                  }, delayMs)
+              }
+
+          """
+              if anchor not in s:
+                  raise SystemExit("Brak bezpiecznego miejsca na funkcję ponownego uruchomienia")
+              s = s.replace(anchor, method + anchor, 1)
+          start = s.find("private fun audioLoop()")
+          end = s.find("private fun isWake(", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Nie można wyznaczyć granic aktywnej pętli audio")
+          loop = s[start:end]
+          if "scheduleAudioRestart()" not in loop:
+              anchor = "                      audioThread = null"
+              if anchor not in loop:
+                  raise SystemExit("Nie znaleziono końca audioLoop")
+              loop = loop.replace(anchor, anchor + """
+                      if (running.get() && model != null) {
+                          scheduleAudioRestart()
+                      }""", 1)
+              s = s[:start] + loop + s[end:]
+          # A healthy continuous session resets the exponential retry backoff.
+          if "val audioLoopStartedAt = SystemClock.elapsedRealtime()" not in s:
+              s = s.replace("private fun audioLoop() {",
+                            "private fun audioLoop() {\n                  val audioLoopStartedAt = SystemClock.elapsedRealtime()", 1)
+              s = s.replace("if (running.get() && model != null) {\n                          scheduleAudioRestart()",
+                            "if (running.get() && model != null) {\n                          if (SystemClock.elapsedRealtime() - audioLoopStartedAt > 30000L) audioRestartAttempt = 0\n                          scheduleAudioRestart()", 1)
+          checks = {
+              "active audio loop uses createRecorder fallback": "val localRecorder = createRecorder()" in s,
+              "fallback tries MIC, VOICE_RECOGNITION and DEFAULT": "intArrayOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.DEFAULT)" in s,
+              "restart scheduled after audio loop exits": "if (running.get() && model != null)" in s and "scheduleAudioRestart()" in s,
+              "retry uses bounded exponential backoff": "coerceAtMost(30000L)" in s and "audioRestartAttempt = (attempt + 1).coerceAtMost(4)" in s,
+              "restart respects service stop": "if (!running.get()) return@postDelayed" in s,
+              "retry backoff resets after stable session": "audioLoopStartedAt > 30000L" in s,
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola automatycznego odzyskiwania mikrofonu nie przeszła")
+          p.write_text(s)
+          PY
+
       - name: Restore persistent JODA debug signing identity
         uses: actions/cache/restore@v4
         with:
