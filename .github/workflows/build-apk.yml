@@ -5918,21 +5918,21 @@ jobs:
               raise SystemExit("Brak aktualizacji znacznika aktywności głosu")
           import re
           route_pattern = re.compile(
-              r'(?m)^([ \\t]*)val phone = DarekPhoneActions\\.handle\\(this, message\\)\\s*\\n'
-              r'[ \\t]*val local = phone \\?: DarekCore\\(this\\)\\.handleLocalCommand\\(message\\)\\s*\\n'
-              r'[ \\t]*val reply = local \\?: DarekLocalAI\\.answer\\(this, message\\)\\s*\\n'
-              r'[ \\t]*handler\\.post \\{ speak\\(reply\\) \\}'
+              r'(?m)^([ \t]*)val phone = DarekPhoneActions\.handle\(this, message\)\s*\n'
+              r'[ \t]*val local = phone \?: DarekCore\(this\)\.handleLocalCommand\(message\)\s*\n'
+              r'[ \t]*val reply = local \?: DarekLocalAI\.answer\(this, message\)\s*\n'
+              r'[ \t]*handler\.post \{ speak\(reply\) \}'
           )
           route_match = route_pattern.search(w)
           if route_match is None:
               raise SystemExit("Nie znaleziono sekwencji routera odpowiedzi audio; bez zmian w kodzie.")
           route_indent = route_match.group(1)
           new_route = (
-              route_indent + 'updateNotification("JODA rozpoznała: " + message.take(65))\\n' +
-              route_indent + 'val phone = DarekPhoneActions.handle(this, message)\\n' +
-              route_indent + 'val native = JodaNativeEngine(this).respond(message)\\n' +
-              route_indent + 'val local = phone ?: native ?: DarekCore(this).handleLocalCommand(message)\\n' +
-              route_indent + 'val reply = local ?: DarekLocalAI.answer(this, message)\\n' +
+              route_indent + 'updateNotification("JODA rozpoznała: " + message.take(65))\n' +
+              route_indent + 'val phone = DarekPhoneActions.handle(this, message)\n' +
+              route_indent + 'val native = JodaNativeEngine(this).respond(message)\n' +
+              route_indent + 'val local = phone ?: native ?: DarekCore(this).handleLocalCommand(message)\n' +
+              route_indent + 'val reply = local ?: DarekLocalAI.answer(this, message)\n' +
               route_indent + 'handler.post { speak(reply) }'
           )
           w = w[:route_match.start()] + new_route + w[route_match.end():]
