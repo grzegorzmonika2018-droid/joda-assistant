@@ -5945,9 +5945,9 @@ jobs:
               "lokalna domena godziny": "Domain.TIME" in s and "SimpleDateFormat(\"HH:mm\"" in s,
               "frazy polskiego pytania o godzinę": "ktora jest godzina" in s and "jaka jest godzina" in s,
               "lokalny silnik włączony do ścieżki głosowej": "JodaNativeEngine(this).respond(message)" in w,
-              "8 sekund na rozpoczęcie polecenia": "now - commandStarted > 8000" in w,
-              "45 sekund maksymalnego okna polecenia": "now - commandStarted > 45000" in w,
-              "łagodniejszy próg wykrywania mowy": "rms > 110.0" in w and "rms > 65.0" in w,
+              "bezpieczny limit polecenia 45 sekund": "now - commandStarted > 45000" in w,
+              "bezpieczny koniec ciszy po mowie": "lastVoice > 1800" in w and "noSpeechTimeout" in w,
+              "detekcja cichej mowy na surowym sygnale": "val rms = rawRms" in w and "rms > 45.0" in w,
               "rozpoznany tekst widoczny w powiadomieniu": 'JODA rozpoznała: " + message.take(65)' in w,
           }
           for label, ok in checks.items():
