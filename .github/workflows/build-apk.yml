@@ -5792,6 +5792,84 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Improve JODA Polish command hypotheses
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          start = s.find("private fun audioLoop()")
+          end = s.find("private fun isWake(", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Nie znaleziono aktywnej pętli audio JODY")
+          loop = s[start:end]
+          anchor = "val activeModel = model ?: return"
+          if anchor not in loop:
+              raise SystemExit("Brak modelu Vosk w aktywnej pętli")
+          if "fun newCommandRecognizer(): Recognizer" not in loop:
+              helpers = """
+                      fun newCommandRecognizer(): Recognizer {
+                          return Recognizer(activeModel, 16000.0f).apply {
+                              setMaxAlternatives(5)
+                              setWords(true)
+                          }
+                      }
+                      fun bestCommandText(raw: String): String {
+                          val result = JSONObject(raw)
+                          val direct = result.optString("text", "").trim()
+                          if (direct.isNotBlank()) return direct
+                          val alternatives = result.optJSONArray("alternatives") ?: return ""
+                          var bestText = ""
+                          var bestConfidence = Double.NEGATIVE_INFINITY
+                          for (i in 0 until alternatives.length()) {
+                              val item = alternatives.optJSONObject(i) ?: continue
+                              val candidate = item.optString("text", "").trim()
+                              if (candidate.isBlank()) continue
+                              val confidence = item.optDouble("confidence", -1.0)
+                              if (bestText.isBlank() || confidence > bestConfidence) {
+                                  bestText = candidate
+                                  bestConfidence = confidence
+                              }
+                          }
+                          return bestText
+                      }
+          """
+              loop = loop.replace(anchor, anchor + helpers, 1)
+          old_init = "command = Recognizer(activeModel, 16000.0f)"
+          init_count = loop.count(old_init)
+          if init_count < 1:
+              if "command = newCommandRecognizer()" not in loop:
+                  raise SystemExit("Nie znaleziono inicjalizacji recognizera poleceń")
+          else:
+              loop = loop.replace(old_init, "command = newCommandRecognizer()")
+          old_phrase = 'val phrase = JSONObject(command.result).optString("text", "").trim()'
+          if old_phrase in loop:
+              loop = loop.replace(old_phrase, 'val phrase = bestCommandText(command.result)', 1)
+          elif "val phrase = bestCommandText(command.result)" not in loop:
+              raise SystemExit("Nie znaleziono odczytu końcowego wyniku Vosk")
+          old_tail = 'val tail = JSONObject(command.finalResult).optString("text", "").trim()'
+          if old_tail in loop:
+              loop = loop.replace(old_tail, 'val tail = bestCommandText(command.finalResult)', 1)
+          elif "val tail = bestCommandText(command.finalResult)" not in loop:
+              raise SystemExit("Nie znaleziono końcowego wyniku Vosk")
+          checks = {
+              "recognizer poleceń ma 5 hipotez": "setMaxAlternatives(5)" in loop,
+              "wynik zawiera dane słów": "setWords(true)" in loop,
+              "wybór najlepszego wariantu po confidence": "confidence > bestConfidence" in loop,
+              "wynik finalny korzysta z alternatyw": "bestCommandText(command.result)" in loop,
+              "ogon wypowiedzi korzysta z alternatyw": "bestCommandText(command.finalResult)" in loop,
+              "każdy start recognizera poleceń używa konfiguracji": "command = Recognizer(activeModel, 16000.0f)" not in loop,
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola wielohipotezowego rozpoznawania mowy nie przeszła")
+          s = s[:start] + loop + s[end:]
+          p.write_text(s)
+          PY
+
       - name: Restore persistent JODA debug signing identity
         uses: actions/cache/restore@v4
         with:
