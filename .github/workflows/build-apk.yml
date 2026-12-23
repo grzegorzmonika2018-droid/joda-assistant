@@ -5725,7 +5725,7 @@ jobs:
               "restart scheduled after audio loop exits": "if (running.get() && model != null)" in s and "scheduleAudioRestart()" in s,
               "retry uses bounded exponential backoff": "coerceAtMost(30000L)" in s and "audioRestartAttempt = (attempt + 1).coerceAtMost(4)" in s,
               "restart respects service stop": "if (!running.get()) return@postDelayed" in s,
-              "retry backoff resets after stable session": "audioLoopStartedAt > 30000L" in s,
+              "retry backoff resets after stable session": "SystemClock.elapsedRealtime() - audioLoopStartedAt > 30000L" in s,
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
