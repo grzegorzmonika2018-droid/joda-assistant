@@ -5916,18 +5916,26 @@ jobs:
               raise SystemExit("Nie udało się ustawić bezpiecznego końca przechwytywania mowy")
           if "lastVoice = now" not in w:
               raise SystemExit("Brak aktualizacji znacznika aktywności głosu")
-          old_route = """                          val phone = DarekPhoneActions.handle(this, message)
-                          val local = phone ?: DarekCore(this).handleLocalCommand(message)
-                          val reply = local ?: DarekLocalAI.answer(this, message)
-                          handler.post { speak(reply) }"""
-          new_route = """                          updateNotification("JODA rozpoznała: " + message.take(65))
-                          val phone = DarekPhoneActions.handle(this, message)
-                          val native = JodaNativeEngine(this).respond(message)
-                          val local = phone ?: native ?: DarekCore(this).handleLocalCommand(message)
-                          val reply = local ?: DarekLocalAI.answer(this, message)
-                          handler.post { speak(reply) }"""
-          if old_route not in w: raise SystemExit("Nie znaleziono dokładnego routera odpowiedzi audio")
-          w = w.replace(old_route, new_route, 1)
+          import re
+          route_pattern = re.compile(
+              r'(?m)^([ \\t]*)val phone = DarekPhoneActions\\.handle\\(this, message\\)\\s*\\n'
+              r'[ \\t]*val local = phone \\?: DarekCore\\(this\\)\\.handleLocalCommand\\(message\\)\\s*\\n'
+              r'[ \\t]*val reply = local \\?: DarekLocalAI\\.answer\\(this, message\\)\\s*\\n'
+              r'[ \\t]*handler\\.post \\{ speak\\(reply\\) \\}'
+          )
+          route_match = route_pattern.search(w)
+          if route_match is None:
+              raise SystemExit("Nie znaleziono sekwencji routera odpowiedzi audio; bez zmian w kodzie.")
+          route_indent = route_match.group(1)
+          new_route = (
+              route_indent + 'updateNotification("JODA rozpoznała: " + message.take(65))\\n' +
+              route_indent + 'val phone = DarekPhoneActions.handle(this, message)\\n' +
+              route_indent + 'val native = JodaNativeEngine(this).respond(message)\\n' +
+              route_indent + 'val local = phone ?: native ?: DarekCore(this).handleLocalCommand(message)\\n' +
+              route_indent + 'val reply = local ?: DarekLocalAI.answer(this, message)\\n' +
+              route_indent + 'handler.post { speak(reply) }'
+          )
+          w = w[:route_match.start()] + new_route + w[route_match.end():]
           checks = {
               "lokalna domena godziny": "Domain.TIME" in s and "SimpleDateFormat(\"HH:mm\"" in s,
               "frazy polskiego pytania o godzinę": "ktora jest godzina" in s and "jaka jest godzina" in s,
