@@ -5664,7 +5664,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 - <<'PY'
-          import os
+          import os, re, textwrap
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
@@ -5672,63 +5672,72 @@ jobs:
               raise SystemExit("Brak aktywnej pętli audio — nie dodaję restartu do niewłaściwej usługi")
           if "val localRecorder = createRecorder()" not in s:
               raise SystemExit("Aktywna pętla nie korzysta z kontrolowanego wyboru źródła mikrofonu")
-          if "private var audioRestartAttempt = 0" not in s:
-              import re
-              match = re.search(r"(?m)^([ \t]*)(?:@Volatile\s+)?private var audioThread: Thread\? = null\s*$", s)
-              if not match:
-                  declarations = [line.strip() for line in s.splitlines() if "Thread?" in line or "audioThread" in line]
-                  raise SystemExit("Brak deklaracji wątku audio; znalezione: " + repr(declarations[:12]))
-              indent = match.group(1)
-              s = s[:match.end()] + "\n" + indent + "@Volatile private var audioRestartAttempt = 0" + s[match.end():]
-          if "private fun scheduleAudioRestart()" not in s:
-              anchor = "              private fun startAudioLoop() {"
-              method = """              private fun scheduleAudioRestart() {
-                  if (!running.get() || model == null) return
-                  val attempt = audioRestartAttempt.coerceAtMost(4)
-                  val delayMs = (2000L shl attempt).coerceAtMost(30000L)
-                  audioRestartAttempt = (attempt + 1).coerceAtMost(4)
-                  updateNotification("JODA przywraca mikrofon — ponowienie za " + (delayMs / 1000L) + " s")
-                  handler.postDelayed({
-                      if (!running.get()) return@postDelayed
-                      if (audioThread?.isAlive == true) {
-                          scheduleAudioRestart()
-                      } else {
-                          startAudioLoop()
-                      }
-                  }, delayMs)
-              }
 
-          """
-              if anchor not in s:
-                  raise SystemExit("Brak bezpiecznego miejsca na funkcję ponownego uruchomienia")
-              s = s.replace(anchor, method + anchor, 1)
+          if "private var audioRestartAttempt = 0" not in s:
+              m = re.search(r"(?m)^([ \t]*)(?:@Volatile\s+)?private var audioThread: Thread\? = null\s*$", s)
+              if not m:
+                  raise SystemExit("Brak deklaracji audioThread")
+              indent = m.group(1)
+              s = s[:m.end()] + "\n" + indent + "@Volatile private var audioRestartAttempt = 0" + s[m.end():]
+
+          if "private fun scheduleAudioRestart()" not in s:
+              m = re.search(r"(?m)^([ \t]*)private fun startAudioLoop\(\) \{\s*$", s)
+              if not m:
+                  raise SystemExit("Nie znaleziono deklaracji startAudioLoop — nie można bezpiecznie wstawić restartu")
+              indent = m.group(1)
+              method = textwrap.dedent("""\
+                  private fun scheduleAudioRestart() {
+                      if (!running.get() || model == null) return
+                      val attempt = audioRestartAttempt.coerceAtMost(4)
+                      val delayMs = (2000L shl attempt).coerceAtMost(30000L)
+                      audioRestartAttempt = (attempt + 1).coerceAtMost(4)
+                      updateNotification("JODA przywraca mikrofon — ponowienie za " + (delayMs / 1000L) + " s")
+                      handler.postDelayed({
+                          if (!running.get()) return@postDelayed
+                          if (audioThread?.isAlive == true) {
+                              scheduleAudioRestart()
+                          } else {
+                              startAudioLoop()
+                          }
+                      }, delayMs)
+                  }
+
+              """)
+              method = "\n".join((indent + line if line else "") for line in method.rstrip("\n").split("\n")) + "\n"
+              s = s[:m.start()] + method + s[m.start():]
+
           start = s.find("private fun audioLoop()")
           end = s.find("private fun isWake(", start)
           if start < 0 or end < 0:
               raise SystemExit("Nie można wyznaczyć granic aktywnej pętli audio")
           loop = s[start:end]
           if "scheduleAudioRestart()" not in loop:
-              anchor = "                      audioThread = null"
-              if anchor not in loop:
-                  raise SystemExit("Nie znaleziono końca audioLoop")
-              loop = loop.replace(anchor, anchor + """
-                      if (running.get() && model != null) {
-                          scheduleAudioRestart()
-                      }""", 1)
+              m = re.search(r"(?m)^([ \t]*)audioThread = null\s*$", loop)
+              if not m:
+                  raise SystemExit("Nie znaleziono przypisania kończącego wątek audio")
+              indent = m.group(1)
+              addition = ("\n" + indent + "if (running.get() && model != null) {" +
+                          "\n" + indent + "    if (SystemClock.elapsedRealtime() - audioLoopStartedAt > 30000L) audioRestartAttempt = 0" +
+                          "\n" + indent + "    scheduleAudioRestart()" +
+                          "\n" + indent + "}")
+              loop = loop[:m.end()] + addition + loop[m.end():]
               s = s[:start] + loop + s[end:]
-          # A healthy continuous session resets the exponential retry backoff.
+
           if "val audioLoopStartedAt = SystemClock.elapsedRealtime()" not in s:
-              s = s.replace("private fun audioLoop() {",
-                            "private fun audioLoop() {\n                  val audioLoopStartedAt = SystemClock.elapsedRealtime()", 1)
-              s = s.replace("if (running.get() && model != null) {\n                          scheduleAudioRestart()",
-                            "if (running.get() && model != null) {\n                          if (SystemClock.elapsedRealtime() - audioLoopStartedAt > 30000L) audioRestartAttempt = 0\n                          scheduleAudioRestart()", 1)
+              m = re.search(r"(?m)^([ \t]*)private fun audioLoop\(\) \{\s*$", s)
+              if not m:
+                  raise SystemExit("Brak początku audioLoop")
+              s = s[:m.end()] + "\n" + m.group(1) + "    val audioLoopStartedAt = SystemClock.elapsedRealtime()" + s[m.end():]
+
+          audio_start = s.find("private fun audioLoop()")
+          audio_end = s.find("private fun isWake(", audio_start)
           checks = {
-              "active audio loop uses createRecorder fallback": "val localRecorder = createRecorder()" in s,
-              "fallback tries MIC, VOICE_RECOGNITION and DEFAULT": "intArrayOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.DEFAULT)" in s,
-              "restart scheduled after audio loop exits": "if (running.get() && model != null)" in s and "scheduleAudioRestart()" in s,
-              "retry uses bounded exponential backoff": "coerceAtMost(30000L)" in s and "audioRestartAttempt = (attempt + 1).coerceAtMost(4)" in s,
-              "restart respects service stop": "if (!running.get()) return@postDelayed" in s,
-              "retry backoff resets after stable session": "SystemClock.elapsedRealtime() - audioLoopStartedAt > 30000L" in s,
+              "aktywna pętla korzysta z createRecorder": "val localRecorder = createRecorder()" in s,
+              "fallback ma MIC, VOICE_RECOGNITION i DEFAULT": "intArrayOf(MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.DEFAULT)" in s,
+              "restart po zakończeniu pętli audio": "scheduleAudioRestart()" in s[audio_start:audio_end],
+              "opóźnienie ponowień ograniczone do 30 sekund": "coerceAtMost(30000L)" in s and "audioRestartAttempt = (attempt + 1).coerceAtMost(4)" in s,
+              "zatrzymanie usługi anuluje ponowienie": "if (!running.get()) return@postDelayed" in s,
+              "reset licznika po stabilnym nasłuchu": "SystemClock.elapsedRealtime() - audioLoopStartedAt > 30000L" in s,
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
