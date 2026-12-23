@@ -6006,6 +6006,64 @@ jobs:
           print("PASS: aktywny listener Vosk bez gramatyki + warianty fonetyczne hasła Joda")
           PY
 
+      - name: Improve JODA wake-word alternative hypotheses
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          start = s.find("private fun audioLoop()")
+          end = s.find("private fun isWake(", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Nie znaleziono aktywnej pętli audioLoop")
+          loop = s[start:end]
+          assignment = "wake = Recognizer(activeModel, 16000.0f)"
+          count = loop.count(assignment)
+          if count != 2 and "wake?.setMaxAlternatives(5)" not in loop:
+              raise SystemExit("Oczekiwano dwóch miejsc inicjalizacji recognizera wybudzania; przerwano bez zgadywania.")
+          if "wake?.setMaxAlternatives(5)" not in loop:
+              loop = loop.replace(assignment, assignment + "\n                          wake?.setMaxAlternatives(5)")
+          old = 'if (isWake(phrase) && now - lastWakeAt > 2500)'
+          new = 'if ((isWake(phrase) || isWakeAlternative(wake.result)) && now - lastWakeAt > 2500)'
+          if old in loop:
+              loop = loop.replace(old, new, 1)
+          elif new not in loop:
+              raise SystemExit("Nie znaleziono warunku końcowego rozpoznania hasła.")
+          s = s[:start] + loop + s[end:]
+          if "private fun isWakeAlternative(raw: String): Boolean" not in s:
+              marker = "              private fun answer(message: String) {"
+              helper = """              private fun isWakeAlternative(raw: String): Boolean {
+                  val alternatives = try {
+                      JSONObject(raw).optJSONArray("alternatives")
+                  } catch (_: Exception) {
+                      null
+                  } ?: return false
+                  for (i in 0 until alternatives.length()) {
+                      val candidate = alternatives.optJSONObject(i)?.optString("text").orEmpty()
+                      if (isWake(candidate)) return true
+                  }
+                  return false
+              }
+
+          """
+              if marker not in s:
+                  raise SystemExit("Nie znaleziono miejsca na funkcję alternatywnych hipotez.")
+              s = s.replace(marker, helper + marker, 1)
+          checks = {
+              "dwie inicjalizacje recognizera mają alternatywy": s[s.find("private fun audioLoop()"):s.find("private fun isWake(")].count("wake?.setMaxAlternatives(5)") == 2,
+              "końcowy wynik sprawdza alternatywne hipotezy": "isWakeAlternative(wake.result)" in s,
+              "alternatywy przechodzą przez ten sam matcher fonetyczny": "if (isWake(candidate)) return true" in s,
+              "nasłuch częściowy pozostaje aktywny": "if (isWake(partial)" in s,
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola alternatywnych hipotez hasła JODA nie przeszła.")
+          p.write_text(s)
+          PY
+
       - name: Restore persistent JODA debug signing identity
         uses: actions/cache/restore@v4
         with:
