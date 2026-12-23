@@ -5903,16 +5903,18 @@ jobs:
 
           service = root / "WakeWordService.kt"
           w = service.read_text()
-          old = "if (now - commandStarted > 18000 || hasSpeech && now - lastVoice > 1400) {"
-          new = "if (now - commandStarted > 45000 || (!hasSpeech && now - commandStarted > 8000) || (hasSpeech && now - lastVoice > 1800)) {"
-          if old not in w: raise SystemExit("Nie znaleziono dokładnego limitu ciszy w aktywnej pętli audio")
-          w = w.replace(old, new, 1)
-          if "if (rms > 180.0) lastVoice = now" not in w:
-              raise SystemExit("Nie znaleziono progu VAD dla poleceń")
-          w = w.replace("if (rms > 180.0) lastVoice = now", "if (rms > 110.0) lastVoice = now", 1)
-          if "if (rms > 100.0) lastVoice = now" not in w:
-              raise SystemExit("Nie znaleziono progu VAD dla wyników częściowych")
-          w = w.replace("if (rms > 100.0) lastVoice = now", "if (rms > 65.0) lastVoice = now", 1)
+          import re
+          timeout_pattern = re.compile(r"if\\s*\\(\\s*now\\s*-\\s*commandStarted\\s*>\\s*\\d+L?\\s*\\|\\|\\s*hasSpeech\\s*&&\\s*now\\s*-\\s*lastVoice\\s*>\\s*\\d+L?\\s*\\)\\s*\\{")
+          timeout_match = timeout_pattern.search(w)
+          if not timeout_match:
+              candidates = [line.strip() for line in w.splitlines() if "commandStarted" in line and "lastVoice" in line]
+              raise SystemExit("Nie znaleziono warunku końca wypowiedzi; znalezione linie: " + repr(candidates[:8]))
+          new_timeout = "if (now - commandStarted > 45000 || (!hasSpeech && now - commandStarted > 8000) || (hasSpeech && now - lastVoice > 1800)) {"
+          w = w[:timeout_match.start()] + new_timeout + w[timeout_match.end():]
+          w, n = re.subn(r"if\\s*\\(\\s*rms\\s*>\\s*180(?:\\.0)?\\s*\\)\\s*lastVoice\\s*=\\s*now", "if (rms > 110.0) lastVoice = now", w, count=1)
+          if n != 1: raise SystemExit("Nie znaleziono progu VAD dla poleceń")
+          w, n = re.subn(r"if\\s*\\(\\s*rms\\s*>\\s*100(?:\\.0)?\\s*\\)\\s*lastVoice\\s*=\\s*now", "if (rms > 65.0) lastVoice = now", w, count=1)
+          if n != 1: raise SystemExit("Nie znaleziono progu VAD dla wyników częściowych")
           old_route = """                          val phone = DarekPhoneActions.handle(this, message)
                           val local = phone ?: DarekCore(this).handleLocalCommand(message)
                           val reply = local ?: DarekLocalAI.answer(this, message)
