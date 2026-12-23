@@ -5673,10 +5673,13 @@ jobs:
           if "val localRecorder = createRecorder()" not in s:
               raise SystemExit("Aktywna pętla nie korzysta z kontrolowanego wyboru źródła mikrofonu")
           if "private var audioRestartAttempt = 0" not in s:
-              anchor = "              private var audioThread: Thread? = null"
-              if anchor not in s:
-                  raise SystemExit("Brak pola audioThread")
-              s = s.replace(anchor, anchor + "\n              @Volatile private var audioRestartAttempt = 0", 1)
+              import re
+              match = re.search(r"(?m)^([ \\t]*)(?:@Volatile\\s+)?private var audioThread: Thread\\? = null\\s*$", s)
+              if not match:
+                  declarations = [line.strip() for line in s.splitlines() if "Thread?" in line or "audioThread" in line]
+                  raise SystemExit("Brak deklaracji wątku audio; znalezione: " + repr(declarations[:12]))
+              indent = match.group(1)
+              s = s[:match.end()] + "\\n" + indent + "@Volatile private var audioRestartAttempt = 0" + s[match.end():]
           if "private fun scheduleAudioRestart()" not in s:
               anchor = "              private fun startAudioLoop() {"
               method = """              private fun scheduleAudioRestart() {
