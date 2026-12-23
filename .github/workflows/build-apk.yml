@@ -5613,30 +5613,71 @@ jobs:
           from pathlib import Path
           p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
           s = p.read_text()
+          class_match = re.search(r"(?m)^([ \t]*)class WakeWordService : Service\(\) \{", s)
+          if not class_match:
+              raise SystemExit("Brak deklaracji WakeWordService")
+          indent = class_match.group(1)
           if "private var jodaCpuWakeLock: PowerManager.WakeLock? = null" not in s:
-              m = re.search(r"(?m)^([ \\t]*)class WakeWordService : Service\(\) \{", s)
-              if not m: raise SystemExit("Brak deklaracji WakeWordService")
-              s = s[:m.end()] + "\n" + m.group(1) + "    private var jodaCpuWakeLock: PowerManager.WakeLock? = null" + s[m.end():]
+              s = s[:class_match.end()] + "\n" + indent + "    private var jodaCpuWakeLock: PowerManager.WakeLock? = null" + s[class_match.end():]
+
+          if "private val jodaWakeLockRenewal = object : Runnable" not in s:
+              field = indent + "    private var jodaCpuWakeLock: PowerManager.WakeLock? = null"
+              runnable = """
+          private val jodaWakeLockRenewal = object : Runnable {
+              override fun run() {
+                  val lock = jodaCpuWakeLock ?: return
+                  if (!running.get()) {
+                      try { if (lock.isHeld) lock.release() } catch (_: Exception) {}
+                      return
+                  }
+                  try {
+                      if (lock.isHeld) lock.release()
+                      lock.acquire(10 * 60 * 1000L)
+                  } catch (e: Exception) {
+                      Log.e(TAG, "Nie udało się odnowić ograniczonej blokady CPU", e)
+                  }
+                  if (running.get()) handler.postDelayed(this, 8 * 60 * 1000L)
+              }
+          }
+          """
+              addition = "\n".join(indent + line if line else "" for line in runnable.strip("\n").splitlines())
+              s = s.replace(field, field + "\n" + addition, 1)
+
+          # Replace any indefinite acquisition and schedule a renewal before its timeout.
           if "JODA:ContinuousVoiceWakeLock" not in s:
-              # Acquire only after Android has accepted the microphone foreground service.
-              m = re.search(r"(?m)^([ \\t]*)else startForeground\(NOTIFICATION_ID, n\)\s*$", s)
-              if not m: raise SystemExit("Brak końcowego startForeground w onCreate; nie zmieniam cyklu życia usługi.")
-              indent = m.group(1)
+              m = re.search(r"(?m)^([ \t]*)else startForeground\(NOTIFICATION_ID, n\)\s*$", s)
+              if not m:
+                  raise SystemExit("Brak końcowego startForeground w onCreate")
+              ind = m.group(1)
               block = """
           try {
               jodaCpuWakeLock = (getSystemService(POWER_SERVICE) as PowerManager)
                   .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "JODA:ContinuousVoiceWakeLock").apply {
                       setReferenceCounted(false)
-                      acquire()
+                      acquire(10 * 60 * 1000L)
                   }
+              handler.postDelayed(jodaWakeLockRenewal, 8 * 60 * 1000L)
           } catch (e: Exception) {
               Log.e(TAG, "Nie udało się przejąć blokady CPU; usługa mikrofonu działa dalej", e)
           }"""
-              s = s[:m.end()] + "\n" + "\n".join(indent + line if line else "" for line in block.strip("\n").splitlines()) + s[m.end():]
+              s = s[:m.end()] + "\n" + "\n".join(ind + line if line else "" for line in block.strip("\n").splitlines()) + s[m.end():]
+          else:
+              s = s.replace("                      acquire()\n", "                      acquire(10 * 60 * 1000L)\n", 1)
+              if "handler.postDelayed(jodaWakeLockRenewal, 8 * 60 * 1000L)" not in s:
+                  m = re.search(r"(?m)^([ \t]*)\} catch \(e: Exception\) \{\n\1    Log\.e\(TAG, \"Nie udało się przejąć blokady CPU", s)
+                  if not m:
+                      raise SystemExit("Nie znaleziono końca bloku pozyskiwania WakeLock")
+                  s = s[:m.start()] + m.group(1) + "    handler.postDelayed(jodaWakeLockRenewal, 8 * 60 * 1000L)\n" + s[m.start():]
+
+          destroy = re.search(r"(?m)^([ \t]*)override fun onDestroy\(\) \{", s)
+          if not destroy:
+              raise SystemExit("Brak onDestroy w WakeWordService")
+          d_indent = destroy.group(1)
+          if "handler.removeCallbacks(jodaWakeLockRenewal)" not in s:
+              s = s[:destroy.end()] + "\n" + d_indent + "    handler.removeCallbacks(jodaWakeLockRenewal)" + s[destroy.end():]
           if "jodaCpuWakeLock?.let { if (it.isHeld) it.release() }" not in s:
-              m = re.search(r"(?m)^([ \\t]*)override fun onDestroy\(\) \{", s)
-              if not m: raise SystemExit("Brak onDestroy w WakeWordService")
-              indent = m.group(1)
+              destroy = re.search(r"(?m)^([ \t]*)override fun onDestroy\(\) \{", s)
+              d_indent = destroy.group(1)
               release = """
           try {
               jodaCpuWakeLock?.let { if (it.isHeld) it.release() }
@@ -5645,21 +5686,26 @@ jobs:
           } finally {
               jodaCpuWakeLock = null
           }"""
-              s = s[:m.end()] + "\n" + "\n".join(indent + line if line else "" for line in release.strip("\n").splitlines()) + s[m.end():]
+              s = s[:destroy.end()] + "\n" + "\n".join(d_indent + line if line else "" for line in release.strip("\n").splitlines()) + s[destroy.end():]
+
           manifest = (Path(os.environ["PROJECT_DIR"]) / "app/src/main/AndroidManifest.xml").read_text()
           checks = {
               "wake lock field": "private var jodaCpuWakeLock: PowerManager.WakeLock? = null" in s,
-              "wake lock acquired after foreground promotion": "JODA:ContinuousVoiceWakeLock" in s and "acquire()" in s,
+              "time-limited acquisition": "acquire(10 * 60 * 1000L)" in s,
+              "renewal scheduled before timeout": "handler.postDelayed(jodaWakeLockRenewal, 8 * 60 * 1000L)" in s,
+              "renewal rechecks service state": "if (!running.get())" in s and "handler.postDelayed(this, 8 * 60 * 1000L)" in s,
+              "renewal removes old hold before reacquire": "if (lock.isHeld) lock.release()" in s,
+              "renewal cancelled on destroy": "handler.removeCallbacks(jodaWakeLockRenewal)" in s,
               "wake lock released on service destroy": "jodaCpuWakeLock?.let { if (it.isHeld) it.release() }" in s,
               "wake lock permission": "android.permission.WAKE_LOCK" in manifest,
               "safe fallback if wake lock unavailable": "usługa mikrofonu działa dalej" in s,
           }
           for label, ok in checks.items():
               print(("PASS " if ok else "FAIL ") + label)
-          if not all(checks.values()): raise SystemExit("Kontrola WakeLock nie przeszła.")
+          if not all(checks.values()):
+              raise SystemExit("Kontrola ograniczonego WakeLock nie przeszła.")
           p.write_text(s)
           PY
-
       - name: Recover JODA microphone loop after Android audio interruptions
         run: |
           set -euo pipefail
