@@ -5916,26 +5916,31 @@ jobs:
               raise SystemExit("Nie udało się ustawić bezpiecznego końca przechwytywania mowy")
           if "lastVoice = now" not in w:
               raise SystemExit("Brak aktualizacji znacznika aktywności głosu")
-          import re
-          route_pattern = re.compile(
-              r'(?m)^([ \t]*)val phone = DarekPhoneActions\.handle\(this, message\)[ \t]*\n'
-              r'[ \t]*val local = phone \?: DarekCore\(this\)\.handleLocalCommand\(message\)[ \t]*\n'
-              r'[ \t]*val reply = local \?: DarekLocalAI\.answer\(this, message\)[ \t]*\n'
-              r'[ \t]*handler\.post \{ speak\(reply\) \}'
-          )
-          route_match = route_pattern.search(w)
-          if route_match is None:
-              raise SystemExit("Nie znaleziono sekwencji routera odpowiedzi audio; bez zmian w kodzie.")
-          route_indent = route_match.group(1)
-          new_route = (
-              route_indent + 'updateNotification("JODA rozpoznała: " + message.take(65))\n' +
-              route_indent + 'val phone = DarekPhoneActions.handle(this, message)\n' +
-              route_indent + 'val native = JodaNativeEngine(this).respond(message)\n' +
-              route_indent + 'val local = phone ?: native ?: DarekCore(this).handleLocalCommand(message)\n' +
-              route_indent + 'val reply = local ?: DarekLocalAI.answer(this, message)\n' +
-              route_indent + 'handler.post { speak(reply) }'
-          )
-          w = w[:route_match.start()] + new_route + w[route_match.end():]
+          answer_start = w.find("private fun answer(message: String)")
+          speak_start = w.find("private fun speak(", answer_start + 1)
+          if answer_start < 0 or speak_start < 0:
+              raise SystemExit("Brak granic metody answer() w WakeWordService")
+          method = w[answer_start:speak_start]
+          required = [
+              "DarekPhoneActions.handle(this, message)",
+              "DarekCore(this).handleLocalCommand(message)",
+              "JodaNativeEngine(this).respond(message)",
+              "handler.post { speak(reply) }",
+          ]
+          missing = [item for item in required if item not in method]
+          if missing:
+              raise SystemExit("Metoda answer() ma nieoczekiwaną ścieżkę: " + repr(missing))
+          notice = 'updateNotification("JODA rozpoznała: " + message.take(65))'
+          if notice not in method:
+              try_pos = method.find("try {")
+              if try_pos < 0:
+                  raise SystemExit("Brak bloku try w metodzie answer()")
+              insert_at = try_pos + len("try {")
+              method = method[:insert_at] + "\\n                          " + notice + method[insert_at:]
+              w = w[:answer_start] + method + w[speak_start:]
+          if "JodaNativeEngine(this).respond(message)" not in w:
+              raise SystemExit("Lokalny silnik nie jest podłączony do ścieżki głosowej")
+
           checks = {
               "lokalna domena godziny": "Domain.TIME" in s and "SimpleDateFormat(\"HH:mm\"" in s,
               "frazy polskiego pytania o godzinę": "ktora jest godzina" in s and "jaka jest godzina" in s,
