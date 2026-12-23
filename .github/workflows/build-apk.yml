@@ -5936,7 +5936,7 @@ jobs:
               if try_pos < 0:
                   raise SystemExit("Brak bloku try w metodzie answer()")
               insert_at = try_pos + len("try {")
-              method = method[:insert_at] + "\\n                          " + notice + method[insert_at:]
+              method = method[:insert_at] + "\n                          " + notice + method[insert_at:]
               w = w[:answer_start] + method + w[speak_start:]
           if "JodaNativeEngine(this).respond(message)" not in w:
               raise SystemExit("Lokalny silnik nie jest podłączony do ścieżki głosowej")
