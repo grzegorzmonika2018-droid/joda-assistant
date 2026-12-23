@@ -5884,10 +5884,13 @@ jobs:
           s = s.replace(
               "enum class Domain { MEMORY, MATH, PLAN, DIAGNOSIS, STATUS, HELP, UNKNOWN }",
               "enum class Domain { TIME, MEMORY, MATH, PLAN, DIAGNOSIS, STATUS, HELP, UNKNOWN }", 1)
-          marker = "                  val checks = listOf(\n"
-          if marker not in s: raise SystemExit("Brak listy intencji JodaNativeEngine")
-          s = s.replace(marker, marker +
-              '                      Domain.TIME to listOf("ktora jest godzina", "jaka jest godzina", "podaj godzine", "aktualna godzina", "ktora godzina", "powiedz godzine"),\n', 1)
+          import re
+          match = re.search(r"(?m)^(\s*)val checks = listOf\(\n", s)
+          if not match: raise SystemExit("Brak listy intencji JodaNativeEngine")
+          indent = match.group(1)
+          marker = match.group(0)
+          addition = indent + '    Domain.TIME to listOf("ktora jest godzina", "jaka jest godzina", "podaj godzine", "aktualna godzina", "ktora godzina", "powiedz godzine"),\n'
+          s = s.replace(marker, marker + addition, 1)
           marker = "              fun respond(input: String): String? = when (decide(input).domain) {\n"
           if marker not in s: raise SystemExit("Brak routera odpowiedzi JodaNativeEngine")
           s = s.replace(marker, marker +
