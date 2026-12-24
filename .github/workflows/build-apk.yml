@@ -5255,15 +5255,39 @@ jobs:
               match = re.search(r"(?m)^\s*fun answer\(context: Context, userMessage: String\): String.*$", s)
               if not match: raise SystemExit("Brak metody answer w DarekLocalAI")
               marker = match.group(0)
-              method = """              /** Downloads are not enough: explicitly initialize the LiteRT engine and conversation. */
+              method = """              /**
+               * Create the same GPU-first/CPU-fallback engine for startup and inference.
+               * The model archive already provides Backend and EngineConfig imports.
+               */
+              private fun createEngine(context: Context, file: File): Engine {
+                  val cache = context.applicationContext.cacheDir.absolutePath
+                  val gpuEngine = Engine(EngineConfig(
+                      modelPath = file.absolutePath,
+                      backend = Backend.GPU(),
+                      cacheDir = cache
+                  ))
+                  try {
+                      gpuEngine.initialize()
+                      return gpuEngine
+                  } catch (gpuError: Throwable) {
+                      runCatching { gpuEngine.close() }
+                  }
+                  val cpuEngine = Engine(EngineConfig(
+                      modelPath = file.absolutePath,
+                      backend = Backend.CPU(),
+                      cacheDir = cache
+                  ))
+                  cpuEngine.initialize()
+                  return cpuEngine
+              }
+
+              /** Downloads are not enough: explicitly initialize the LiteRT engine and conversation. */
               fun initialize(context: Context) = synchronized(lock) {
                   val app = context.applicationContext
                   val file = modelFile(app)
                   require(isModelDownloaded(app)) { "Brak kompletnego pliku lokalnego modelu AI." }
                   if (conversation == null || loadedPath != file.absolutePath) {
                       closeLocked()
-                      // Use the same GPU-first engine factory as warm-up and normal inference.
-                      // The factory initializes GPU when supported and falls back to CPU.
                       val created = createEngine(app, file)
                       engine = created
                       val corePrompt = DarekCore(app).promptWithMemory()
