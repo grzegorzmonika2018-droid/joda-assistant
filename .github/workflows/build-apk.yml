@@ -5262,13 +5262,9 @@ jobs:
                   require(isModelDownloaded(app)) { "Brak kompletnego pliku lokalnego modelu AI." }
                   if (conversation == null || loadedPath != file.absolutePath) {
                       closeLocked()
-                      val config = EngineConfig(
-                          modelPath = file.absolutePath,
-                          backend = Backend.CPU(),
-                          cacheDir = app.cacheDir.absolutePath
-                      )
-                      val created = Engine(config)
-                      created.initialize()
+                      // Use the same GPU-first engine factory as warm-up and normal inference.
+                      // The factory initializes GPU when supported and falls back to CPU.
+                      val created = createEngine(app, file)
                       engine = created
                       val corePrompt = DarekCore(app).promptWithMemory()
                       val brainPrompt = JodaBrain(app).enrich("Uruchomienie lokalnego silnika JODY")
@@ -5282,6 +5278,8 @@ jobs:
               }
 
           """
+              if "val created = createEngine(app, file)" not in method:
+                  raise SystemExit("Inicjalizacja lokalnego AI nie korzysta z fabryki GPU/CPU")
               s = s.replace(marker, method + marker, 1)
               ai.write_text(s)
 
