@@ -205,6 +205,8 @@ jobs:
               override fun onCreate() {
                   super.onCreate()
                   createChannel()
+                  // Warm up Qwen in the background if its file is already on the device.
+                  DarekLocalAI.warmUp(this)
                   val pm = getSystemService(POWER_SERVICE) as PowerManager
                   // Promote to a microphone foreground service immediately. Use the typed
                   // overload on Android 10+ so the runtime type is explicit as well as in the manifest.
@@ -455,6 +457,7 @@ jobs:
                                   DarekLocalAI.download(this) { percent ->
                                       updateNotification("JODA pobiera lokalny mózg AI: " + percent + "%")
                                   }
+                                  DarekLocalAI.warmUp(this)
                               }
                               updateNotification("JODA uruchamia lokalny silnik AI")
                               DarekLocalAI.answer(this, message)
@@ -978,6 +981,33 @@ jobs:
 
               fun modelFile(context: Context): File = File(context.applicationContext.filesDir, MODEL_NAME)
               fun isModelDownloaded(context: Context): Boolean = modelFile(context).let { it.exists() && it.length() >= MIN_MODEL_BYTES }
+
+              // Prepare the local engine while the wake-word listener is idle, so the first
+              // user request does not pay the full model initialization cost.
+              fun warmUp(context: Context) {
+                  if (!isModelDownloaded(context)) return
+                  Thread({
+                      runCatching {
+                          synchronized(lock) {
+                              val file = modelFile(context)
+                              if (conversation == null || loadedPath != file.absolutePath) {
+                                  closeLocked()
+                                  val cpuEngine = Engine(EngineConfig(
+                                      modelPath = file.absolutePath,
+                                      backend = Backend.CPU(),
+                                      cacheDir = context.applicationContext.cacheDir.absolutePath
+                                  ))
+                                  cpuEngine.initialize()
+                                  engine = cpuEngine
+                                  conversation = checkNotNull(engine).createConversation(
+                                      ConversationConfig(systemInstruction = Contents.of(DarekCore(context).promptWithMemory()))
+                                  )
+                                  loadedPath = file.absolutePath
+                              }
+                          }
+                      }
+                  }, "JODA-AI-Warmup").apply { isDaemon = true; start() }
+              }
 
               // Resumable HTTP Range downloader; keep partial bytes between retries.
               fun download(context: Context, onProgress: (Int) -> Unit = {}): Boolean {
