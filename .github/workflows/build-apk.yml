@@ -163,8 +163,17 @@ jobs:
           service = '<service android:name=".WakeWordService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="false" />'
           if 'android:name=".WakeWordService"' not in s:
               s = re.sub(r'(<application\b[^>]*>)', r'\1\n        ' + service, s, count=1)
+          # GPU backend libraries are optional at runtime; devices without OpenCL use CPU fallback.
+          app_open = s.find("<application")
+          app_close = s.find(">", app_open) if app_open >= 0 else -1
+          if app_close < 0:
+              raise SystemExit("Nie znaleziono znacznika application w AndroidManifest.xml")
+          native_libs = '''
+                  <uses-native-library android:name="libvndksupport.so" android:required="false" />
+                  <uses-native-library android:name="libOpenCL.so" android:required="false" />'''
+          if "libOpenCL.so" not in s:
+              s = s[:app_close + 1] + native_libs + s[app_close + 1:]
           p.write_text(s)
-          # Keep the manifest valid; optional GPU libraries are not declared here.
           g = Path(os.environ["PROJECT_DIR"]) / "app/build.gradle.kts"
           gs = g.read_text()
           extra = []
@@ -172,6 +181,10 @@ jobs:
               extra.append('    implementation("com.alphacephei:vosk-android:0.3.75")')
           if 'com.google.ai.edge.litertlm:litertlm-android' not in gs:
               extra.append('    implementation("com.google.ai.edge.litertlm:litertlm-android:0.21.0")')
+          if 'com.google.ai.edge.litert:litert-gpu' not in gs:
+              extra.append('''    implementation("com.google.ai.edge.litert:litert-gpu:2.5.0") {
+                  exclude(group = "com.google.ai.edge.litert", module = "litert")
+              }''')
           if extra:
               gs += '\n\ndependencies {\n' + '\n'.join(extra) + '\n}\n'
               g.write_text(gs)
@@ -960,6 +973,7 @@ jobs:
           package pl.joda.assistant
 
           import android.content.Context
+          import android.util.Log
           import com.google.ai.edge.litertlm.Backend
           import com.google.ai.edge.litertlm.Contents
           import com.google.ai.edge.litertlm.Conversation
@@ -982,6 +996,33 @@ jobs:
               fun modelFile(context: Context): File = File(context.applicationContext.filesDir, MODEL_NAME)
               fun isModelDownloaded(context: Context): Boolean = modelFile(context).let { it.exists() && it.length() >= MIN_MODEL_BYTES }
 
+              // Prefer GPU acceleration when the device supports OpenCL; safely fall back to
+              // the optimized CPU backend on unsupported or unstable GPU drivers.
+              private fun createEngine(context: Context, file: File): Engine {
+                  val cache = context.applicationContext.cacheDir.absolutePath
+                  val gpuEngine = Engine(EngineConfig(
+                      modelPath = file.absolutePath,
+                      backend = Backend.GPU(),
+                      cacheDir = cache
+                  ))
+                  try {
+                      gpuEngine.initialize()
+                      Log.i("JODA-AI", "Silnik lokalny uruchomiony na GPU")
+                      return gpuEngine
+                  } catch (gpuError: Exception) {
+                      runCatching { gpuEngine.close() }
+                      Log.w("JODA-AI", "GPU niedostępne — przełączam na CPU", gpuError)
+                  }
+                  val cpuEngine = Engine(EngineConfig(
+                      modelPath = file.absolutePath,
+                      backend = Backend.CPU(),
+                      cacheDir = cache
+                  ))
+                  cpuEngine.initialize()
+                  Log.i("JODA-AI", "Silnik lokalny uruchomiony na CPU")
+                  return cpuEngine
+              }
+
               // Prepare the local engine while the wake-word listener is idle, so the first
               // user request does not pay the full model initialization cost.
               fun warmUp(context: Context) {
@@ -992,13 +1033,7 @@ jobs:
                               val file = modelFile(context)
                               if (conversation == null || loadedPath != file.absolutePath) {
                                   closeLocked()
-                                  val cpuEngine = Engine(EngineConfig(
-                                      modelPath = file.absolutePath,
-                                      backend = Backend.CPU(),
-                                      cacheDir = context.applicationContext.cacheDir.absolutePath
-                                  ))
-                                  cpuEngine.initialize()
-                                  engine = cpuEngine
+                                  engine = createEngine(context, file)
                                   conversation = checkNotNull(engine).createConversation(
                                       ConversationConfig(systemInstruction = Contents.of(DarekCore(context).promptWithMemory()))
                                   )
@@ -1073,9 +1108,7 @@ jobs:
                   require(file.exists() && file.length() >= MIN_MODEL_BYTES) { "Najpierw pobierz mój lokalny model AI przyciskiem „Pobierz AI offline”." }
                   if (conversation == null || loadedPath != file.absolutePath) {
                       closeLocked()
-                      val cpuEngine = Engine(EngineConfig(modelPath = file.absolutePath, backend = Backend.CPU(), cacheDir = context.applicationContext.cacheDir.absolutePath))
-                      cpuEngine.initialize()
-                      engine = cpuEngine
+                      engine = createEngine(context, file)
                       conversation = checkNotNull(engine).createConversation(
                           ConversationConfig(systemInstruction = Contents.of(DarekCore(context).promptWithMemory()))
                       )
