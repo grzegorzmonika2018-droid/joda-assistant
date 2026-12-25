@@ -6209,6 +6209,32 @@ jobs:
               raise SystemExit("Nie udało się przypiąć trwałego podpisu JODA.")
           PY
 
+      - name: Tune JODA local answer quality and response length
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/DarekLocalAI.kt"
+          s = p.read_text()
+          imp = "import com.google.ai.edge.litertlm.SamplerConfig"
+          if imp not in s:
+              anchor = "import com.google.ai.edge.litertlm.EngineConfig"
+              if anchor not in s: raise SystemExit("Brak importu EngineConfig — nie zmieniam konfiguracji AI")
+              s = s.replace(anchor, anchor + "\\n" + imp, 1)
+          old = "ConversationConfig(systemInstruction = Contents.of(DarekCore(context).promptWithMemory()))"
+          new = """ConversationConfig(
+                                          systemInstruction = Contents.of(DarekCore(context).promptWithMemory()),
+                                          samplerConfig = SamplerConfig(topK = 20, topP = 0.9, temperature = 0.4),
+                                          maxOutputToken = 384
+                                      )"""
+          count = s.count(old)
+          if count != 2:
+              raise SystemExit("Oczekiwano dokładnie dwóch konfiguracji rozmowy (warm-up i odpowiedź), znaleziono " + str(count))
+          s = s.replace(old, new)
+          p.write_text(s)
+          print("PASS: spójne parametry generowania w warm-up i normalnej rozmowie; limit odpowiedzi 384 tokeny.")
+          PY
+
       - name: Build debug APK
         run: |
           for attempt in 1 2 3 4; do
