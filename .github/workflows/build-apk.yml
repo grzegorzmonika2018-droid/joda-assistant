@@ -6166,6 +6166,68 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Recover JODA microphone loop after recorder failures
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          if "private var audioRestartAttempt = 0" not in s:
+              anchor = "private var audioThread: Thread? = null"
+              if anchor not in s:
+                  raise SystemExit("Brak pola audioThread w aktywnej usłudze JODA")
+              s = s.replace(anchor, anchor + "\n              @Volatile private var audioRestartAttempt = 0", 1)
+          loop_start = s.find("private fun audioLoop()")
+          loop_end = s.find("private fun isWake(", loop_start)
+          if loop_start < 0 or loop_end < 0:
+              raise SystemExit("Nie znaleziono aktywnej pętli audioLoop")
+          loop = s[loop_start:loop_end]
+          if "localRecorder.startRecording()" not in loop:
+              raise SystemExit("Nie znaleziono startu mikrofonu")
+          if "audioRestartAttempt = 0" not in loop:
+              loop = loop.replace(
+                  "localRecorder.startRecording()",
+                  "localRecorder.startRecording()\n                      audioRestartAttempt = 0",
+                  1
+              )
+          old = """                      audioThread = null
+                  }
+              }
+
+              """
+          new = """                      audioThread = null
+                      // Android can revoke or interrupt the recorder while the foreground
+                      // service remains alive. Recreate it with bounded exponential backoff.
+                      if (running.get() && model != null) {
+                          audioRestartAttempt = (audioRestartAttempt + 1).coerceAtMost(5)
+                          val retryDelay = (1200L shl (audioRestartAttempt - 1)).coerceAtMost(30000L)
+                          Log.w(TAG, "Ponawiam uruchomienie mikrofonu za " + retryDelay + " ms")
+                          handler.postDelayed({ startAudioLoop() }, retryDelay)
+                      }
+                  }
+              }
+
+              """
+          if old in loop:
+              loop = loop.replace(old, new, 1)
+          elif "Ponawiam uruchomienie mikrofonu za " not in loop:
+              raise SystemExit("Nie znaleziono końcowego bloku finally do bezpiecznej naprawy")
+          s = s[:loop_start] + loop + s[loop_end:]
+          checks = {
+              "restart tylko gdy usługa nadal działa": "if (running.get() && model != null)" in loop,
+              "opóźnienie ponowienia jest ograniczone do 30 s": "coerceAtMost(30000L)" in loop,
+              "licznik resetuje się po udanym starcie AudioRecord": "localRecorder.startRecording()\n                      audioRestartAttempt = 0" in loop,
+              "restart wywołuje ponownie audioLoop": "handler.postDelayed({ startAudioLoop() }, retryDelay)" in loop,
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Audyt automatycznego odzyskiwania mikrofonu nie przeszedł")
+          p.write_text(s)
+          PY
+
       - name: Restore persistent JODA debug signing identity
         uses: actions/cache/restore@v4
         with:
