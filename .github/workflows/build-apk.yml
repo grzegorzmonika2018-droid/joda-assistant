@@ -6233,6 +6233,43 @@ jobs:
               raise SystemExit("Nie udało się przypiąć trwałego podpisu JODA.")
           PY
 
+      - name: Start the real local JODA model when the voice service starts
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant/WakeWordService.kt"
+          s = p.read_text()
+          if "private fun bootstrapLocalAi()" not in s:
+              raise SystemExit("Brak rzeczywistej metody bootstrapLocalAi — przerywam build.")
+          class_start = s.find("class WakeWordService : Service()")
+          create = s.find("override fun onCreate()", class_start)
+          start = s.find("override fun onStartCommand(", create)
+          if class_start < 0 or create < 0 or start < 0:
+              raise SystemExit("Nie można jednoznacznie znaleźć onCreate usługi głosowej JODY.")
+          block = s[create:start]
+          if "bootstrapLocalAi()" not in block:
+              anchor = "StorageService.unpack(this,"
+              pos = block.find(anchor)
+              if pos < 0:
+                  raise SystemExit("Brak punktu po uruchomieniu foreground service i przed ładowaniem Vosk.")
+              block = block[:pos] + "bootstrapLocalAi()\n                  " + block[pos:]
+              s = s[:create] + block + s[start:]
+          checks = {
+              "model bootstrap is in voice service onCreate": "bootstrapLocalAi()" in s[create:s.find("override fun onStartCommand(", create)],
+              "bootstrap implementation exists": "private fun bootstrapLocalAi()" in s,
+              "bootstrap uses a separate executor": "aiBootstrapExecutor.execute {" in s,
+              "model inference remains on local LiteRT": "DarekLocalAI.initialize(this)" in s,
+              "download is not performed in answer pipeline": "DarekLocalAI.download(this)" not in s[s.find("private fun answer(message: String)"):s.find("private fun speak(", s.find("private fun answer(message: String)"))],
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola startu lokalnego modelu JODY nie przeszła.")
+          p.write_text(s)
+          PY
+
       - name: Build debug APK
         run: |
           for attempt in 1 2 3 4; do
