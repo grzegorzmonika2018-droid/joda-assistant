@@ -2148,7 +2148,17 @@ jobs:
               }
 
               private fun calculate(input: String): String {
-                  val expression = input.substringAfter(' ', "").trim().replace(",", ".")
+                  // Vosk may return any of the supported spoken command prefixes.
+                  // Strip the complete prefix before parsing; substringAfter(' ') broke
+                  // "ile wynosi …" by leaving the word "wynosi" in the expression.
+                  val expression = norm(input)
+                      .replace(Regex("^(oblicz|policz|ile\\s+wynosi|przelicz)\\s*"), "")
+                      .replace(Regex("\\b(pomnozic\\s+przez|pomnoz\\s+przez|razy)\\b"), "*")
+                      .replace(Regex("\\b(podzielic\\s+przez|podziel\\s+przez)\\b"), "/")
+                      .replace(Regex("\\b(plus)\\b"), "+")
+                      .replace(Regex("\\b(minus)\\b"), "-")
+                      .replace(Regex("\\b(do\\s+potegi)\\b"), "^")
+                      .replace(",", ".").trim()
                   return try {
                       val value = ArithmeticParser(expression).parse()
                       if (!value.isFinite()) return "Wynik nie jest liczbą skończoną."
@@ -2156,7 +2166,7 @@ jobs:
                           else String.format(Locale("pl", "PL"), "%.4f", value).trimEnd('0').trimEnd(',')
                       "Wynik: " + formatted + "\nObliczenie wykonał niezależny moduł matematyczny JODY."
                   } catch (_: Exception) {
-                      "Nie odczytałem działania. Podaj je np. „oblicz 125 * 0,23 + 40”. Obsługuję nawiasy, +, −, ×, ÷ i potęgi."
+                      "Nie odczytałem działania. Powiedz np. „ile wynosi 125 razy 0,23 plus 40”. Obsługuję cyfry, nawiasy, działania słowne i symbole +, −, ×, ÷ oraz potęgi."
                   }
               }
 
