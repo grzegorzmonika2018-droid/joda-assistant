@@ -3230,7 +3230,10 @@ jobs:
                   }
               }
 
-              fun download(context: Context, onProgress: (Int) -> Unit = {}): Boolean {
+              fun download(context: Context, onProgress: (Int) -> Unit = {}): Boolean =
+                  download(context, onProgress, false)
+
+              private fun download(context: Context, onProgress: (Int) -> Unit, retryAfter416: Boolean): Boolean {
                   val target = modelFile(context)
                   if (isModelDownloaded(context)) return true
                   val temp = File(target.parentFile, "$MODEL_NAME.part")
@@ -3270,7 +3273,10 @@ jobs:
                               throw IllegalStateException("Serwer odrzucił wznowienie (HTTP 416), a pliku tymczasowego nie można usunąć.")
                           }
                           connection.disconnect()
-                          return download(context, onProgress)
+                          if (retryAfter416) {
+                              throw IllegalStateException("Serwer ponownie zwrócił HTTP 416 po wyczyszczeniu pliku tymczasowego.")
+                          }
+                          return download(context, onProgress, true)
                       }
                       if (response != 200 && response != 206)
                           throw IllegalStateException("Serwer modelu zwrócił HTTP " + response)
