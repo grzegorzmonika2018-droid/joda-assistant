@@ -3262,7 +3262,15 @@ jobs:
                                   return true
                               }
                           }
-                          throw IllegalStateException("Serwer odrzucił wznowienie pobierania (HTTP 416); zachowałem plik tymczasowy.")
+                          // HTTP 416 means the saved partial file cannot be resumed.
+                          // Keeping it would make every later launch request the same
+                          // impossible byte range and fail forever. Remove only this
+                          // incomplete model cache, then retry once from byte zero.
+                          if (temp.exists() && !temp.delete()) {
+                              throw IllegalStateException("Serwer odrzucił wznowienie (HTTP 416), a pliku tymczasowego nie można usunąć.")
+                          }
+                          connection.disconnect()
+                          return download(context, onProgress)
                       }
                       if (response != 200 && response != 206)
                           throw IllegalStateException("Serwer modelu zwrócił HTTP " + response)
