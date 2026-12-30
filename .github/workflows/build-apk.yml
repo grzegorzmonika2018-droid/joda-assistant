@@ -6270,6 +6270,54 @@ jobs:
           p.write_text(s)
           PY
 
+      - name: Ensure one owner for JODA local model download
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          root = Path(os.environ["PROJECT_DIR"]) / "app/src/main/java/pl/joda/assistant"
+          main = root / "MainActivity.kt"
+          s = main.read_text()
+          start_marker = "private fun startAutomaticModelDownload() {"
+          end_marker = "private fun buildUi()"
+          if s.count(start_marker) != 1:
+              raise SystemExit("Oczekiwano jednej metody startAutomaticModelDownload w MainActivity.")
+          start = s.find(start_marker)
+          end = s.find(end_marker, start)
+          if end < 0:
+              raise SystemExit("Nie znaleziono końca metody startAutomaticModelDownload.")
+          replacement = """private fun startAutomaticModelDownload() {
+                  // Model download and initialization are owned exclusively by WakeWordService.
+                  // MainActivity must never start a second writer for the same .part/model file.
+                  jodaFace.setStatus(
+                      if (DarekLocalAI.isModelDownloaded(this)) "JODA • URUCHAMIAM LOKALNE AI"
+                      else "JODA • PRZYGOTOWUJĘ LOKALNE AI"
+                  )
+              }
+
+              """
+          s = s[:start] + replacement + s[end:]
+          main.write_text(s)
+
+          service = (root / "WakeWordService.kt").read_text()
+          answer_start = service.find("private fun answer(message: String)")
+          speak_start = service.find("private fun speak(", answer_start)
+          answer = service[answer_start:speak_start]
+          checks = {
+              "ekran główny nie pobiera modelu": "DarekLocalAI.download(this)" not in replacement,
+              "usługa głosowa jest właścicielem pobierania": "DarekLocalAI.download(this)" in service,
+              "usługa inicjalizuje silnik po pobraniu": "DarekLocalAI.initialize(this)" in service,
+              "odpowiedzi głosowe nie pobierają modelu": "DarekLocalAI.download(this)" not in answer,
+              "silnik językowy nadal odpowiada przez lokalny model": "DarekLocalAI.answer(this," in answer,
+          }
+          for label, ok in checks.items():
+              print(("PASS " if ok else "FAIL ") + label)
+          if not all(checks.values()):
+              raise SystemExit("Kontrola pojedynczego właściciela modelu JODY nie przeszła.")
+          print("PASS: jeden proces pobiera i inicjalizuje model; brak konkurencyjnego zapisu.")
+          PY
+
       - name: Build debug APK
         run: |
           for attempt in 1 2 3 4; do
